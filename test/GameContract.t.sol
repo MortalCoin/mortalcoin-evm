@@ -381,53 +381,303 @@ contract GameContractTest is Test {
         gameContract.joinGame{value: betAmount}(gameId, player2Pool, signatureExpiration, invalidSignature);
     }
 
+    // Helper function to generate a valid signature for posting a position
+    function _generatePostPositionSignature(
+        uint256 backendPrivateKey,
+        uint256 gameId,
+        address player,
+        bytes32 hashedDirection
+    ) internal view returns (bytes memory) {
+        // Create the EIP-712 signature
+        bytes32 structHash = keccak256(
+            abi.encode(
+                keccak256("PostPosition(uint256 gameId,address player,bytes32 hashedDirection)"),
+                gameId,
+                player,
+                hashedDirection
+            )
+        );
+
+        // Calculate the domain separator
+        bytes32 domainSeparator = keccak256(
+            abi.encode(
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256("MortalCoin"),
+                keccak256("1"),
+                block.chainid,
+                address(gameContract)
+            )
+        );
+
+        // Calculate the digest
+        bytes32 digest = MessageHashUtils.toTypedDataHash(domainSeparator, structHash);
+
+        // Sign the digest
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(backendPrivateKey, digest);
+        return abi.encodePacked(r, s, v);
+    }
+
+    // Helper function to set up a game in Started state
+    function _setupStartedGame(address player1, address player2) internal returns (uint256) {
+        // Add pools to whitelist
+        gameContract.addPoolToWhitelist(poolAddress);
+
+        // Generate player1's private key
+        uint256 player1PrivateKey = 1;
+        vm.deal(player1, 1 ether);
+
+        // Create a game as player1
+        vm.prank(player1);
+        uint256 gameId = gameContract.createGame{value: 1 ether}(poolAddress);
+
+        // Player2 joins the game
+        vm.deal(player2, 1 ether);
+        uint256 signatureExpiration = block.timestamp + 3600;
+        bytes memory joinSignature = _generateJoinGameSignature(player1PrivateKey, gameId, player2, signatureExpiration);
+
+        vm.prank(player2);
+        gameContract.joinGame{value: 1 ether}(gameId, poolAddress, signatureExpiration, joinSignature);
+
+        return gameId;
+    }
+
+    // Test successful position posting for player1
+    function testPostPositionSuccessPlayer1() public {
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game and have player2 join
+        uint256 gameId = _setupStartedGame(player1, player2);
+
+        // Setup: Generate backend private key and address
+        uint256 backendPrivateKey = 3;
+        address backendAddr = vm.addr(backendPrivateKey);
+        gameContract.updateBackendAddress(backendAddr);
+
+        // Create a hashed direction (in a real scenario, this would be a hash of "UP" or "DOWN")
+        bytes32 hashedDirection = keccak256(abi.encodePacked("UP"));
+
+        // Generate a valid signature from the backend
+        bytes memory signature = _generatePostPositionSignature(backendPrivateKey, gameId, player1, hashedDirection);
+
+        // Expect PositionPosted event to be emitted
+        vm.expectEmit(true, true, false, true);
+        // Calculate expected price based on current reserves
+        (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
+        uint256 expectedPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
+        emit GameContract.PositionPosted(gameId, player1, expectedPrice, hashedDirection);
+
+        // Post position as player1
+        vm.prank(player1);
+        gameContract.postPosition(gameId, hashedDirection, signature);
+    }
+
+    // Test successful position posting for player2
+    function testPostPositionSuccessPlayer2() public {
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game and have player2 join
+        uint256 gameId = _setupStartedGame(player1, player2);
+
+        // Setup: Generate backend private key and address
+        uint256 backendPrivateKey = 3;
+        address backendAddr = vm.addr(backendPrivateKey);
+        gameContract.updateBackendAddress(backendAddr);
+
+        // Create a hashed direction (in a real scenario, this would be a hash of "DOWN")
+        bytes32 hashedDirection = keccak256(abi.encodePacked("DOWN"));
+
+        // Generate a valid signature from the backend
+        bytes memory signature = _generatePostPositionSignature(backendPrivateKey, gameId, player2, hashedDirection);
+
+        // Expect PositionPosted event to be emitted
+        vm.expectEmit(true, true, false, true);
+        // Calculate expected price based on current reserves
+        (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
+        uint256 expectedPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
+        emit GameContract.PositionPosted(gameId, player2, expectedPrice, hashedDirection);
+
+        // Post position as player2
+        vm.prank(player2);
+        gameContract.postPosition(gameId, hashedDirection, signature);
+    }
+
+    // Test failure when game is not in Started state
+    function testPostPositionFailureGameNotInStartedState() public {
+        // Setup: Add pool to whitelist
+        gameContract.addPoolToWhitelist(poolAddress);
+
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game but don't start it
+        vm.deal(player1, 1 ether);
+        vm.prank(player1);
+        uint256 gameId = gameContract.createGame{value: 1 ether}(poolAddress);
+
+        // Setup: Generate backend private key and address
+        uint256 backendPrivateKey = 3;
+        address backendAddr = vm.addr(backendPrivateKey);
+        gameContract.updateBackendAddress(backendAddr);
+
+        // Create a hashed direction
+        bytes32 hashedDirection = keccak256(abi.encodePacked("UP"));
+
+        // Generate a valid signature from the backend
+        bytes memory signature = _generatePostPositionSignature(backendPrivateKey, gameId, player1, hashedDirection);
+
+        // Expect revert when trying to post position for a game not in Started state
+        vm.expectRevert(abi.encodeWithSignature("GameNotInStartedState()"));
+        vm.prank(player1);
+        gameContract.postPosition(gameId, hashedDirection, signature);
+    }
+
+    // Test failure when player is not in the game
+    function testPostPositionFailurePlayerNotInGame() public {
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+        address nonPlayer = vm.addr(4);
+
+        // Setup: Create a game and have player2 join
+        uint256 gameId = _setupStartedGame(player1, player2);
+
+        // Setup: Generate backend private key and address
+        uint256 backendPrivateKey = 3;
+        address backendAddr = vm.addr(backendPrivateKey);
+        gameContract.updateBackendAddress(backendAddr);
+
+        // Create a hashed direction
+        bytes32 hashedDirection = keccak256(abi.encodePacked("UP"));
+
+        // Generate a valid signature from the backend
+        bytes memory signature = _generatePostPositionSignature(backendPrivateKey, gameId, nonPlayer, hashedDirection);
+
+        // Expect revert when a non-player tries to post a position
+        vm.expectRevert(abi.encodeWithSignature("PlayerNotInGame()"));
+        vm.prank(nonPlayer);
+        gameContract.postPosition(gameId, hashedDirection, signature);
+    }
+
+    // Test failure when position is already open
+    function testPostPositionFailurePositionAlreadyOpen() public {
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game and have player2 join
+        uint256 gameId = _setupStartedGame(player1, player2);
+
+        // Setup: Generate backend private key and address
+        uint256 backendPrivateKey = 3;
+        address backendAddr = vm.addr(backendPrivateKey);
+        gameContract.updateBackendAddress(backendAddr);
+
+        // Create a hashed direction
+        bytes32 hashedDirection = keccak256(abi.encodePacked("UP"));
+
+        // Generate a valid signature from the backend
+        bytes memory signature = _generatePostPositionSignature(backendPrivateKey, gameId, player1, hashedDirection);
+
+        // Post position as player1
+        vm.prank(player1);
+        gameContract.postPosition(gameId, hashedDirection, signature);
+
+        // Try to post position again
+        vm.expectRevert(abi.encodeWithSignature("PositionAlreadyOpen()"));
+        vm.prank(player1);
+        gameContract.postPosition(gameId, hashedDirection, signature);
+    }
+
+    // Test failure when signature is invalid
+    function testPostPositionFailureInvalidSignature() public {
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game and have player2 join
+        uint256 gameId = _setupStartedGame(player1, player2);
+
+        // Setup: Generate backend private key and address
+        uint256 backendPrivateKey = 3;
+        address backendAddr = vm.addr(backendPrivateKey);
+        gameContract.updateBackendAddress(backendAddr);
+
+        // Create a hashed direction
+        bytes32 hashedDirection = keccak256(abi.encodePacked("UP"));
+
+        // Generate an invalid signature using a different private key
+        uint256 wrongPrivateKey = 5;
+        bytes memory invalidSignature =
+            _generatePostPositionSignature(wrongPrivateKey, gameId, player1, hashedDirection);
+
+        // Expect revert when using an invalid signature
+        vm.expectRevert(abi.encodeWithSignature("InvalidSignature()"));
+        vm.prank(player1);
+        gameContract.postPosition(gameId, hashedDirection, invalidSignature);
+    }
+
     function testUniswapV2PairSwap() public {
         // This test performs a swap on the UniswapV2Pair created in setUp()
-        
+
         // Create a user who will perform the swap
         address swapper = address(0x7);
-        
+
         // Transfer some token0 to the swapper
         uint256 swapAmount = 1000 ether;
         token0.transfer(swapper, swapAmount);
-        
+
         // Record initial balances
         uint256 swapperInitialToken0Balance = token0.balanceOf(swapper);
         uint256 swapperInitialToken1Balance = token1.balanceOf(swapper);
-        
+
         // Get initial reserves
         (uint112 reserve0Before, uint112 reserve1Before,) = pair.getReserves();
-        
+
         // Calculate expected output amount based on reserves (simplified calculation)
         // Using the constant product formula: x * y = k
         // After swap: (x + dx) * (y - dy) = k
         // Therefore: dy = y - k/(x + dx) = y - (x*y)/(x + dx) = y*dx/(x + dx)
         uint256 expectedOutputAmount = (uint256(reserve1Before) * swapAmount) / (uint256(reserve0Before) + swapAmount);
-        
+
         // Swapper approves the pair contract to spend their token0
         vm.startPrank(swapper);
         token0.approve(address(pair), swapAmount);
-        
+
         // Transfer token0 to the pair contract
         token0.transfer(address(pair), swapAmount);
-        
+
         // Perform the swap: 0 token0 out, expectedOutputAmount token1 out
         pair.swap(0, expectedOutputAmount, swapper, "");
         vm.stopPrank();
-        
+
         // Verify balances after swap
         uint256 swapperFinalToken0Balance = token0.balanceOf(swapper);
         uint256 swapperFinalToken1Balance = token1.balanceOf(swapper);
-        
+
         // Check that token0 balance decreased by swapAmount
-        assertEq(swapperFinalToken0Balance, swapperInitialToken0Balance - swapAmount, "Token0 balance should decrease by swap amount");
-        
+        assertEq(
+            swapperFinalToken0Balance,
+            swapperInitialToken0Balance - swapAmount,
+            "Token0 balance should decrease by swap amount"
+        );
+
         // Check that token1 balance increased by expectedOutputAmount
-        assertEq(swapperFinalToken1Balance, swapperInitialToken1Balance + expectedOutputAmount, "Token1 balance should increase by expected output amount");
-        
+        assertEq(
+            swapperFinalToken1Balance,
+            swapperInitialToken1Balance + expectedOutputAmount,
+            "Token1 balance should increase by expected output amount"
+        );
+
         // Verify reserves were updated correctly
         (uint112 reserve0After, uint112 reserve1After,) = pair.getReserves();
         assertEq(reserve0After, reserve0Before + uint112(swapAmount), "Reserve0 should increase by swap amount");
-        assertEq(reserve1After, reserve1Before - uint112(expectedOutputAmount), "Reserve1 should decrease by output amount");
+        assertEq(
+            reserve1After, reserve1Before - uint112(expectedOutputAmount), "Reserve1 should decrease by output amount"
+        );
     }
 }

@@ -28,12 +28,12 @@ contract GameContract is Ownable, EIP712 {
         Started,
         Finished
     }
-    
+
     enum PositionState {
         Closed,
         Open
     }
-    
+
     struct Position {
         uint256 openingPrice;
         bytes32 hashedDirection;
@@ -91,16 +91,8 @@ contract GameContract is Ownable, EIP712 {
             player2: address(0),
             player2Pool: address(0),
             state: GameState.Created,
-            player1Position: Position({
-                openingPrice: 0,
-                hashedDirection: bytes32(0),
-                state: PositionState.Closed
-            }),
-            player2Position: Position({
-                openingPrice: 0,
-                hashedDirection: bytes32(0),
-                state: PositionState.Closed
-            })
+            player1Position: Position({openingPrice: 0, hashedDirection: bytes32(0), state: PositionState.Closed}),
+            player2Position: Position({openingPrice: 0, hashedDirection: bytes32(0), state: PositionState.Closed})
         });
 
         emit GameCreated(currentId, msg.sender, pool, msg.value);
@@ -144,18 +136,18 @@ contract GameContract is Ownable, EIP712 {
 
         emit GameStarted(gameId, msg.sender, pool);
     }
-    
+
     function postPosition(uint256 gameId, bytes32 hashedDirection, bytes memory backendSignature) public {
         Game storage game = games[gameId];
-        
+
         // Validate game state is Started
         if (game.state != GameState.Started) revert GameNotInStartedState();
-        
+
         // Validate msg.sender is either player1 or player2
         bool isPlayer1 = msg.sender == game.player1;
         bool isPlayer2 = msg.sender == game.player2;
         if (!isPlayer1 && !isPlayer2) revert PlayerNotInGame();
-        
+
         // Get the appropriate position and pool based on the player
         Position storage position;
         address pool;
@@ -166,10 +158,10 @@ contract GameContract is Ownable, EIP712 {
             position = game.player2Position;
             pool = game.player2Pool;
         }
-        
+
         // Validate position state is Closed
         if (position.state != PositionState.Closed) revert PositionAlreadyOpen();
-        
+
         // Validate EIP-712 signature for hashedDirection
         bytes32 structHash = keccak256(
             abi.encode(
@@ -181,19 +173,19 @@ contract GameContract is Ownable, EIP712 {
         );
         bytes32 digest = _hashTypedDataV4(structHash);
         address recoveredSigner = ECDSA.recover(digest, backendSignature);
-        
+
         if (recoveredSigner != backendAddress) revert InvalidSignature();
-        
+
         // Calculate price in the pool
         IUniswapV2Pair pairContract = IUniswapV2Pair(pool);
         (uint112 reserve0, uint112 reserve1,) = pairContract.getReserves();
         uint256 openingPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
-        
+
         // Create position for the player
         position.openingPrice = openingPrice;
         position.hashedDirection = hashedDirection;
         position.state = PositionState.Open;
-        
+
         // Emit event
         emit PositionPosted(gameId, msg.sender, openingPrice, hashedDirection);
     }
