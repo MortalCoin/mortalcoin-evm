@@ -680,4 +680,149 @@ contract GameContractTest is Test {
             reserve1After, reserve1Before - uint112(expectedOutputAmount), "Reserve1 should decrease by output amount"
         );
     }
+
+    // Helper function to generate a hashed direction for position
+    function _generateHashedDirection(uint256 gameId, GameContract.Direction direction, uint256 nonce)
+        internal
+        pure
+        returns (bytes32)
+    {
+        return keccak256(abi.encode(gameId, direction, nonce));
+    }
+
+    // Helper function to set up a game with open positions
+    function _setupGameWithOpenPositions(address player1, address player2)
+        internal
+        returns (uint256 gameId, uint256 nonce1, uint256 nonce2)
+    {
+        // Set up a game in Started state
+        gameId = _setupStartedGame(player1, player2);
+
+        // Generate backend private key and address
+        uint256 backendPrivateKey = 3;
+        address backendAddr = vm.addr(backendPrivateKey);
+        gameContract.updateBackendAddress(backendAddr);
+
+        // Create nonces for the players
+        nonce1 = 12345;
+        nonce2 = 67890;
+
+        // Create hashed directions for both players
+        bytes32 player1HashedDirection = _generateHashedDirection(gameId, GameContract.Direction.Long, nonce1);
+        bytes32 player2HashedDirection = _generateHashedDirection(gameId, GameContract.Direction.Short, nonce2);
+
+        // Generate valid signatures from the backend
+        bytes memory signature1 =
+            _generatePostPositionSignature(backendPrivateKey, gameId, player1, player1HashedDirection);
+        bytes memory signature2 =
+            _generatePostPositionSignature(backendPrivateKey, gameId, player2, player2HashedDirection);
+
+        // Post positions for both players
+        vm.prank(player1);
+        gameContract.postPosition(gameId, player1HashedDirection, signature1);
+
+        vm.prank(player2);
+        gameContract.postPosition(gameId, player2HashedDirection, signature2);
+
+        return (gameId, nonce1, nonce2);
+    }
+
+    // Test successful position closing for player1
+    function testClosePositionSuccessPlayer1() public {
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game with open positions
+        (uint256 gameId, uint256 nonce,) = _setupGameWithOpenPositions(player1, player2);
+
+        // Calculate expected closing price
+        (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
+        uint256 expectedClosingPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
+
+        // Expect PositionClosed event to be emitted
+        vm.expectEmit(true, true, false, true);
+        emit GameContract.PositionClosed(gameId, player1, expectedClosingPrice, GameContract.Direction.Long);
+
+        // Close position as player1
+        vm.prank(player1);
+        gameContract.closePosition(gameId, GameContract.Direction.Long, nonce);
+    }
+
+    // Test successful position closing for player2
+    function testClosePositionSuccessPlayer2() public {
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game with open positions
+        (uint256 gameId,, uint256 nonce) = _setupGameWithOpenPositions(player1, player2);
+
+        // Calculate expected closing price
+        (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
+        uint256 expectedClosingPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
+
+        // Expect PositionClosed event to be emitted
+        vm.expectEmit(true, true, false, true);
+        emit GameContract.PositionClosed(gameId, player2, expectedClosingPrice, GameContract.Direction.Short);
+
+        // Close position as player2
+        vm.prank(player2);
+        gameContract.closePosition(gameId, GameContract.Direction.Short, nonce);
+    }
+
+    // Test failure when player is not in game
+    function testClosePositionFailurePlayerNotInGame() public {
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+        address nonPlayer = vm.addr(4);
+
+        // Setup: Create a game with open positions
+        (uint256 gameId, uint256 nonce,) = _setupGameWithOpenPositions(player1, player2);
+
+        // Expect revert when a non-player tries to close a position
+        vm.expectRevert(abi.encodeWithSignature("PlayerNotInGame()"));
+        vm.prank(nonPlayer);
+        gameContract.closePosition(gameId, GameContract.Direction.Long, nonce);
+    }
+
+    // Test failure when position is not open
+    function testClosePositionFailurePositionNotOpen() public {
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game with open positions
+        (uint256 gameId, uint256 nonce,) = _setupGameWithOpenPositions(player1, player2);
+
+        // Close position as player1
+        vm.prank(player1);
+        gameContract.closePosition(gameId, GameContract.Direction.Long, nonce);
+
+        // Try to close position again
+        vm.expectRevert(abi.encodeWithSignature("PositionNotOpen()"));
+        vm.prank(player1);
+        gameContract.closePosition(gameId, GameContract.Direction.Long, nonce);
+    }
+
+    // Test failure when hashed direction is invalid
+    function testClosePositionFailureInvalidHashedDirection() public {
+        // Setup: Generate player addresses
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game with open positions
+        (uint256 gameId,,) = _setupGameWithOpenPositions(player1, player2);
+
+        // Try to close position with wrong direction
+        vm.expectRevert(abi.encodeWithSignature("InvalidHashedDirection()"));
+        vm.prank(player1);
+        gameContract.closePosition(gameId, GameContract.Direction.Short, 12345);
+
+        // Try to close position with wrong nonce
+        vm.expectRevert(abi.encodeWithSignature("InvalidHashedDirection()"));
+        vm.prank(player1);
+        gameContract.closePosition(gameId, GameContract.Direction.Long, 99999);
+    }
 }
