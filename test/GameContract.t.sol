@@ -9,13 +9,15 @@ contract GameContractTest is Test {
     address owner;
     address user;
     address poolAddress;
+    address backendAddress;
 
     function setUp() public {
         owner = address(this);
         user = address(0x1);
         poolAddress = address(0x2);
+        backendAddress = address(0x3);
 
-        gameContract = new GameContract();
+        gameContract = new GameContract(backendAddress);
     }
 
     function testOwnerCanAddPoolToWhitelist() public {
@@ -89,5 +91,32 @@ contract GameContractTest is Test {
         // Mock a revert with our custom error - this will be caught by expectRevert
         address(0).call(abi.encodeWithSignature("nonExistentFunction()"));
         // This line is never reached because the expectRevert catches the revert above
+    }
+
+    function testBackendAddressInitialization() public {
+        // Verify that the backend address is initialized correctly in the constructor
+        assertEq(gameContract.backendAddress(), backendAddress);
+    }
+
+    function testOwnerCanUpdateBackendAddress() public {
+        address newBackendAddress = address(0x4);
+
+        // Owner should be able to update the backend address
+        gameContract.updateBackendAddress(newBackendAddress);
+
+        // Verify the backend address was updated
+        assertEq(gameContract.backendAddress(), newBackendAddress);
+    }
+
+    function testNonOwnerCannotUpdateBackendAddress() public {
+        address newBackendAddress = address(0x4);
+
+        // Non-owner should not be able to update the backend address
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", user));
+        gameContract.updateBackendAddress(newBackendAddress);
+
+        // Verify the backend address was not updated
+        assertEq(gameContract.backendAddress(), backendAddress);
     }
 }

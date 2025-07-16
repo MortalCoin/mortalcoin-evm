@@ -12,7 +12,8 @@ contract GameContractScript is Script {
     function run() public {
         vm.startBroadcast();
 
-        gameContract = new GameContract();
+        address initialBackendAddress = address(0x123); // Example backend address
+        gameContract = new GameContract(initialBackendAddress);
 
         vm.stopBroadcast();
     }

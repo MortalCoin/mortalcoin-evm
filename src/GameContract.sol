@@ -30,8 +30,15 @@ contract GameContract is Ownable {
     uint256 private lastGameId;
 
     mapping(address => bool) public poolAddressWhitelist;
+    address public backendAddress;
 
-    constructor() Ownable(msg.sender) {}
+    constructor(address initialBackendAddress) Ownable(msg.sender) {
+        backendAddress = initialBackendAddress;
+    }
+
+    function updateBackendAddress(address newBackendAddress) public onlyOwner {
+        backendAddress = newBackendAddress;
+    }
 
     function addPoolToWhitelist(address poolAddress) public onlyOwner {
         poolAddressWhitelist[poolAddress] = true;
