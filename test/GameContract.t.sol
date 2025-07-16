@@ -380,4 +380,54 @@ contract GameContractTest is Test {
         vm.prank(player2);
         gameContract.joinGame{value: betAmount}(gameId, player2Pool, signatureExpiration, invalidSignature);
     }
+
+    function testUniswapV2PairSwap() public {
+        // This test performs a swap on the UniswapV2Pair created in setUp()
+        
+        // Create a user who will perform the swap
+        address swapper = address(0x7);
+        
+        // Transfer some token0 to the swapper
+        uint256 swapAmount = 1000 ether;
+        token0.transfer(swapper, swapAmount);
+        
+        // Record initial balances
+        uint256 swapperInitialToken0Balance = token0.balanceOf(swapper);
+        uint256 swapperInitialToken1Balance = token1.balanceOf(swapper);
+        
+        // Get initial reserves
+        (uint112 reserve0Before, uint112 reserve1Before,) = pair.getReserves();
+        
+        // Calculate expected output amount based on reserves (simplified calculation)
+        // Using the constant product formula: x * y = k
+        // After swap: (x + dx) * (y - dy) = k
+        // Therefore: dy = y - k/(x + dx) = y - (x*y)/(x + dx) = y*dx/(x + dx)
+        uint256 expectedOutputAmount = (uint256(reserve1Before) * swapAmount) / (uint256(reserve0Before) + swapAmount);
+        
+        // Swapper approves the pair contract to spend their token0
+        vm.startPrank(swapper);
+        token0.approve(address(pair), swapAmount);
+        
+        // Transfer token0 to the pair contract
+        token0.transfer(address(pair), swapAmount);
+        
+        // Perform the swap: 0 token0 out, expectedOutputAmount token1 out
+        pair.swap(0, expectedOutputAmount, swapper, "");
+        vm.stopPrank();
+        
+        // Verify balances after swap
+        uint256 swapperFinalToken0Balance = token0.balanceOf(swapper);
+        uint256 swapperFinalToken1Balance = token1.balanceOf(swapper);
+        
+        // Check that token0 balance decreased by swapAmount
+        assertEq(swapperFinalToken0Balance, swapperInitialToken0Balance - swapAmount, "Token0 balance should decrease by swap amount");
+        
+        // Check that token1 balance increased by expectedOutputAmount
+        assertEq(swapperFinalToken1Balance, swapperInitialToken1Balance + expectedOutputAmount, "Token1 balance should increase by expected output amount");
+        
+        // Verify reserves were updated correctly
+        (uint112 reserve0After, uint112 reserve1After,) = pair.getReserves();
+        assertEq(reserve0After, reserve0Before + uint112(swapAmount), "Reserve0 should increase by swap amount");
+        assertEq(reserve1After, reserve1Before - uint112(expectedOutputAmount), "Reserve1 should decrease by output amount");
+    }
 }
