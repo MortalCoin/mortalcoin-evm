@@ -5,6 +5,10 @@ import {Test, console} from "forge-std/Test.sol";
 import {GameContract} from "../src/GameContract.sol";
 import {ECDSA} from "lib/openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "lib/openzeppelin-contracts/contracts/utils/cryptography/MessageHashUtils.sol";
+import {TestERC20} from "./mocks/TestERC20.sol";
+import {MockUniswapV2Factory} from "./mocks/MockUniswapV2Factory.sol";
+import {MockUniswapV2Pair} from "./mocks/MockUniswapV2Pair.sol";
+import {IUniswapV2Pair} from "./interfaces/IUniswapV2Pair.sol";
 
 contract GameContractTest is Test {
     GameContract public gameContract;
@@ -13,13 +17,36 @@ contract GameContractTest is Test {
     address poolAddress;
     address backendAddress;
 
+    // Uniswap V2 related variables
+    TestERC20 public token0;
+    TestERC20 public token1;
+    MockUniswapV2Factory public factory;
+    IUniswapV2Pair public pair;
+
     function setUp() public {
         owner = address(this);
         user = address(0x1);
-        poolAddress = address(0x2);
         backendAddress = address(0x3);
 
+        // Initialize GameContract
         gameContract = new GameContract(backendAddress);
+
+        // Initialize tokens
+        token0 = new TestERC20("Token0", "TKN0", 1_000_000 ether);
+        token1 = new TestERC20("Token1", "TKN1", 1_000_000 ether);
+
+        // Initialize factory and create pair
+        factory = new MockUniswapV2Factory(owner);
+        poolAddress = factory.createPair(address(token0), address(token1));
+        pair = IUniswapV2Pair(poolAddress);
+
+        // Add liquidity to the pair
+        token0.transfer(poolAddress, 100_000 ether);
+        token1.transfer(poolAddress, 100_000 ether);
+        pair.mint(owner);
+
+        // Note: We don't add the pool to the whitelist here
+        // so that tests can control when/if to add it
     }
 
     function testOwnerCanAddPoolToWhitelist() public {
