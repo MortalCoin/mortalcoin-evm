@@ -8,7 +8,7 @@ error PoolNotWhitelisted();
 
 contract GameContract is Ownable {
     event GameCreated(uint256 indexed gameId, address indexed player1, address pool, uint256 betAmount);
-    
+
     enum GameState {
         NotCreated,
         Created,
@@ -28,11 +28,11 @@ contract GameContract is Ownable {
 
     mapping(uint256 => Game) private games;
     uint256 private lastGameId;
-    
+
     mapping(address => bool) public poolAddressWhitelist;
 
     constructor() Ownable(msg.sender) {}
-    
+
     function addPoolToWhitelist(address poolAddress) public onlyOwner {
         poolAddressWhitelist[poolAddress] = true;
     }
@@ -60,7 +60,7 @@ contract GameContract is Ownable {
         });
 
         emit GameCreated(lastGameId, msg.sender, pool, msg.value);
-        
+
         lastGameId++;
     }
 }
