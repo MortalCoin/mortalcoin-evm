@@ -23,7 +23,9 @@ contract GameContract is Ownable, EIP712 {
     event GameCreated(uint256 indexed gameId, address indexed player1, address pool, uint256 betAmount);
     event GameStarted(uint256 indexed gameId, address indexed player2, address pool);
     event PositionPosted(uint256 indexed gameId, address indexed player, uint256 openingPrice, bytes32 hashedDirection);
-    event PositionClosed(uint256 indexed gameId, address indexed player, uint256 closingPrice, Direction direction);
+    event PositionClosed(
+        uint256 indexed gameId, address indexed player, uint256 closingPrice, Direction direction, int256 pnl
+    );
 
     enum GameState {
         NotCreated,
@@ -58,6 +60,8 @@ contract GameContract is Ownable, EIP712 {
         GameState state;
         Position player1Position;
         Position player2Position;
+        int256 player1Pnl;
+        int256 player2Pnl;
     }
 
     mapping(uint256 => Game) private games;
@@ -100,7 +104,9 @@ contract GameContract is Ownable, EIP712 {
             player2Pool: address(0),
             state: GameState.Created,
             player1Position: Position({openingPrice: 0, hashedDirection: bytes32(0), state: PositionState.Closed}),
-            player2Position: Position({openingPrice: 0, hashedDirection: bytes32(0), state: PositionState.Closed})
+            player2Position: Position({openingPrice: 0, hashedDirection: bytes32(0), state: PositionState.Closed}),
+            player1Pnl: 0,
+            player2Pnl: 0
         });
 
         emit GameCreated(currentId, msg.sender, pool, msg.value);
@@ -229,10 +235,38 @@ contract GameContract is Ownable, EIP712 {
         (uint112 reserve0, uint112 reserve1,) = pairContract.getReserves();
         uint256 closingPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
 
+        // Calculate PnL for a simulated $100 trade
+        // token0 is expected to be a stable dollar coin
+        int256 pnl;
+        if (direction == Direction.Long) {
+            // For Long positions, profit when price increases
+            // Calculate: (closingPrice - openingPrice) / openingPrice * $100
+            if (closingPrice > position.openingPrice) {
+                pnl = int256((closingPrice - position.openingPrice) * 100 * 1e18 / position.openingPrice);
+            } else {
+                pnl = -int256((position.openingPrice - closingPrice) * 100 * 1e18 / position.openingPrice);
+            }
+        } else {
+            // For Short positions, profit when price decreases
+            // Calculate: (openingPrice - closingPrice) / openingPrice * $100
+            if (closingPrice < position.openingPrice) {
+                pnl = int256((position.openingPrice - closingPrice) * 100 * 1e18 / position.openingPrice);
+            } else {
+                pnl = -int256((closingPrice - position.openingPrice) * 100 * 1e18 / position.openingPrice);
+            }
+        }
+
+        // Store the PnL in the appropriate player's field
+        if (isPlayer1) {
+            game.player1Pnl += pnl;
+        } else {
+            game.player2Pnl += pnl;
+        }
+
         // Set position to Closed state
         position.state = PositionState.Closed;
 
-        // Emit event
-        emit PositionClosed(gameId, msg.sender, closingPrice, direction);
+        // Emit event with PnL
+        emit PositionClosed(gameId, msg.sender, closingPrice, direction, pnl);
     }
 }

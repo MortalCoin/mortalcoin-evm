@@ -736,13 +736,40 @@ contract GameContractTest is Test {
         // Setup: Create a game with open positions
         (uint256 gameId, uint256 nonce,) = _setupGameWithOpenPositions(player1, player2);
 
-        // Calculate expected closing price
-        (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
-        uint256 expectedClosingPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
-
-        // Expect PositionClosed event to be emitted
+        // Record opening price
+        (uint112 openingReserve0, uint112 openingReserve1,) = pair.getReserves();
+        uint256 openingPrice = uint256(openingReserve0) * 1e18 / uint256(openingReserve1);
+        
+        // Create a swapper who will perform the swap to change the price
+        address swapper = address(0x7);
+        
+        // For Long position, we want to increase the price (token0/token1)
+        // To increase the price, we need to increase reserve0 and decrease reserve1
+        // So we swap token0 for token1
+        uint256 swapAmount = 10000 ether;
+        token0.transfer(swapper, swapAmount);
+        
+        // Calculate expected output amount based on reserves
+        uint256 expectedOutputAmount = (uint256(openingReserve1) * swapAmount) / (uint256(openingReserve0) + swapAmount);
+        
+        // Perform the swap
+        vm.startPrank(swapper);
+        token0.approve(address(pair), swapAmount);
+        token0.transfer(address(pair), swapAmount);
+        pair.swap(0, expectedOutputAmount, swapper, "");
+        vm.stopPrank();
+        
+        // Calculate closing price after the swap
+        (uint112 closingReserve0, uint112 closingReserve1,) = pair.getReserves();
+        uint256 closingPrice = uint256(closingReserve0) * 1e18 / uint256(closingReserve1);
+        
+        // Calculate expected PnL for a Long position (profit when price increases)
+        // PnL = (closingPrice - openingPrice) / openingPrice * $100
+        int256 expectedPnl = int256((closingPrice - openingPrice) * 100 * 1e18 / openingPrice);
+        
+        // Expect PositionClosed event to be emitted with the correct PnL
         vm.expectEmit(true, true, false, true);
-        emit GameContract.PositionClosed(gameId, player1, expectedClosingPrice, GameContract.Direction.Long);
+        emit GameContract.PositionClosed(gameId, player1, closingPrice, GameContract.Direction.Long, expectedPnl);
 
         // Close position as player1
         vm.prank(player1);
@@ -758,13 +785,40 @@ contract GameContractTest is Test {
         // Setup: Create a game with open positions
         (uint256 gameId,, uint256 nonce) = _setupGameWithOpenPositions(player1, player2);
 
-        // Calculate expected closing price
-        (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
-        uint256 expectedClosingPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
-
-        // Expect PositionClosed event to be emitted
+        // Record opening price
+        (uint112 openingReserve0, uint112 openingReserve1,) = pair.getReserves();
+        uint256 openingPrice = uint256(openingReserve0) * 1e18 / uint256(openingReserve1);
+        
+        // Create a swapper who will perform the swap to change the price
+        address swapper = address(0x7);
+        
+        // For Short position, we want to decrease the price (token0/token1)
+        // To decrease the price, we need to decrease reserve0 and increase reserve1
+        // So we swap token1 for token0
+        uint256 swapAmount = 10000 ether;
+        token1.transfer(swapper, swapAmount);
+        
+        // Calculate expected output amount based on reserves
+        uint256 expectedOutputAmount = (uint256(openingReserve0) * swapAmount) / (uint256(openingReserve1) + swapAmount);
+        
+        // Perform the swap
+        vm.startPrank(swapper);
+        token1.approve(address(pair), swapAmount);
+        token1.transfer(address(pair), swapAmount);
+        pair.swap(expectedOutputAmount, 0, swapper, "");
+        vm.stopPrank();
+        
+        // Calculate closing price after the swap
+        (uint112 closingReserve0, uint112 closingReserve1,) = pair.getReserves();
+        uint256 closingPrice = uint256(closingReserve0) * 1e18 / uint256(closingReserve1);
+        
+        // Calculate expected PnL for a Short position (profit when price decreases)
+        // PnL = (openingPrice - closingPrice) / openingPrice * $100
+        int256 expectedPnl = int256((openingPrice - closingPrice) * 100 * 1e18 / openingPrice);
+        
+        // Expect PositionClosed event to be emitted with the correct PnL
         vm.expectEmit(true, true, false, true);
-        emit GameContract.PositionClosed(gameId, player2, expectedClosingPrice, GameContract.Direction.Short);
+        emit GameContract.PositionClosed(gameId, player2, closingPrice, GameContract.Direction.Short, expectedPnl);
 
         // Close position as player2
         vm.prank(player2);
