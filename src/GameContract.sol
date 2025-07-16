@@ -16,11 +16,14 @@ error InvalidSignature();
 error SignatureExpired();
 error PlayerNotInGame();
 error PositionAlreadyOpen();
+error PositionNotOpen();
+error InvalidHashedDirection();
 
 contract GameContract is Ownable, EIP712 {
     event GameCreated(uint256 indexed gameId, address indexed player1, address pool, uint256 betAmount);
     event GameStarted(uint256 indexed gameId, address indexed player2, address pool);
     event PositionPosted(uint256 indexed gameId, address indexed player, uint256 openingPrice, bytes32 hashedDirection);
+    event PositionClosed(uint256 indexed gameId, address indexed player, uint256 closingPrice, Direction direction);
 
     enum GameState {
         NotCreated,
@@ -32,6 +35,11 @@ contract GameContract is Ownable, EIP712 {
     enum PositionState {
         Closed,
         Open
+    }
+
+    enum Direction {
+        Long,
+        Short
     }
 
     struct Position {
@@ -188,5 +196,43 @@ contract GameContract is Ownable, EIP712 {
 
         // Emit event
         emit PositionPosted(gameId, msg.sender, openingPrice, hashedDirection);
+    }
+
+    function closePosition(uint256 gameId, Direction direction, uint256 nonce) public {
+        Game storage game = games[gameId];
+
+        // Validate msg.sender is either player1 or player2
+        bool isPlayer1 = msg.sender == game.player1;
+        bool isPlayer2 = msg.sender == game.player2;
+        if (!isPlayer1 && !isPlayer2) revert PlayerNotInGame();
+
+        // Get the appropriate position and pool based on the player
+        Position storage position;
+        address pool;
+        if (isPlayer1) {
+            position = game.player1Position;
+            pool = game.player1Pool;
+        } else {
+            position = game.player2Position;
+            pool = game.player2Pool;
+        }
+
+        // Check that position has Open status
+        if (position.state != PositionState.Open) revert PositionNotOpen();
+
+        // Validate that keccak256 hash of gameId + direction + nonce is equal to hashedDirection
+        bytes32 calculatedHash = keccak256(abi.encode(gameId, direction, nonce));
+        if (calculatedHash != position.hashedDirection) revert InvalidHashedDirection();
+
+        // Calculate current price in the pool
+        IUniswapV2Pair pairContract = IUniswapV2Pair(pool);
+        (uint112 reserve0, uint112 reserve1,) = pairContract.getReserves();
+        uint256 closingPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
+
+        // Set position to Closed state
+        position.state = PositionState.Closed;
+
+        // Emit event
+        emit PositionClosed(gameId, msg.sender, closingPrice, direction);
     }
 }
