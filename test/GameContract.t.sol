@@ -3,6 +3,8 @@ pragma solidity ^0.8.13;
 
 import {Test, console} from "forge-std/Test.sol";
 import {GameContract} from "../src/GameContract.sol";
+import {ECDSA} from "lib/openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
+import {MessageHashUtils} from "lib/openzeppelin-contracts/contracts/utils/cryptography/MessageHashUtils.sol";
 
 contract GameContractTest is Test {
     GameContract public gameContract;
@@ -118,5 +120,237 @@ contract GameContractTest is Test {
 
         // Verify the backend address was not updated
         assertEq(gameContract.backendAddress(), backendAddress);
+    }
+    // Helper function to create a game and return the game ID
+
+    function _createGame(address player, address pool, uint256 betAmount) internal returns (uint256) {
+        vm.deal(player, betAmount);
+        vm.prank(player);
+        return gameContract.createGame{value: betAmount}(pool);
+    }
+
+    // Helper function to generate a valid signature for joining a game
+    function _generateJoinGameSignature(
+        uint256 privateKey,
+        uint256 gameId,
+        address player2,
+        uint256 signatureExpiration
+    ) internal view returns (bytes memory) {
+        // Create the EIP-712 signature
+        bytes32 structHash = keccak256(
+            abi.encode(
+                keccak256("JoinGame(uint256 gameId,address player2,uint256 signatureExpiration)"),
+                gameId,
+                player2,
+                signatureExpiration
+            )
+        );
+
+        // Calculate the domain separator
+        bytes32 domainSeparator = keccak256(
+            abi.encode(
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256("MortalCoin"),
+                keccak256("1"),
+                block.chainid,
+                address(gameContract)
+            )
+        );
+
+        // Calculate the digest
+        bytes32 digest = MessageHashUtils.toTypedDataHash(domainSeparator, structHash);
+
+        // Sign the digest
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(privateKey, digest);
+        return abi.encodePacked(r, s, v);
+    }
+
+    // Test successful joining of a game
+    function testJoinGameSuccess() public {
+        // Setup: Add pools to whitelist
+        address player1Pool = address(0x2);
+        address player2Pool = address(0x3);
+        gameContract.addPoolToWhitelist(player1Pool);
+        gameContract.addPoolToWhitelist(player2Pool);
+
+        // Setup: Generate player1's private key and address
+        uint256 player1PrivateKey = 1;
+        address player1 = vm.addr(player1PrivateKey);
+
+        // Setup: Create a game as player1
+        uint256 betAmount = 1 ether;
+        uint256 gameId = _createGame(player1, player1Pool, betAmount);
+
+        // Setup: Prepare player2 to join the game
+        address player2 = address(0x5);
+        vm.deal(player2, betAmount);
+
+        // Create a valid signature from player1
+        uint256 signatureExpiration = block.timestamp + 3600; // 1 hour from now
+        bytes memory signature = _generateJoinGameSignature(player1PrivateKey, gameId, player2, signatureExpiration);
+
+        // Expect GameStarted event to be emitted with correct parameters
+        vm.expectEmit(true, true, false, true);
+        emit GameContract.GameStarted(gameId, player2, player2Pool);
+
+        // Join the game as player2
+        vm.prank(player2);
+        gameContract.joinGame{value: betAmount}(gameId, player2Pool, signatureExpiration, signature);
+    }
+
+    // Test failure when game is not in Created state
+    function testJoinGameFailureGameNotInCreatedState() public {
+        // Setup: Add pools to whitelist
+        address player1Pool = address(0x2);
+        address player2Pool = address(0x3);
+        gameContract.addPoolToWhitelist(player1Pool);
+        gameContract.addPoolToWhitelist(player2Pool);
+
+        // Setup: Generate player1's private key and address
+        uint256 player1PrivateKey = 1;
+        address player1 = vm.addr(player1PrivateKey);
+
+        // Setup: Create a game as player1
+        uint256 betAmount = 1 ether;
+        uint256 gameId = _createGame(player1, player1Pool, betAmount);
+
+        // Setup: Player2 joins the game first
+        address player2 = address(0x5);
+        vm.deal(player2, betAmount);
+        uint256 signatureExpiration = block.timestamp + 3600;
+        bytes memory signature = _generateJoinGameSignature(player1PrivateKey, gameId, player2, signatureExpiration);
+
+        vm.prank(player2);
+        gameContract.joinGame{value: betAmount}(gameId, player2Pool, signatureExpiration, signature);
+
+        // Test: Another player tries to join the same game
+        address player3 = address(0x6);
+        vm.deal(player3, betAmount);
+
+        vm.expectRevert(abi.encodeWithSignature("GameNotInCreatedState()"));
+        vm.prank(player3);
+        gameContract.joinGame{value: betAmount}(gameId, player2Pool, signatureExpiration, signature);
+    }
+
+    // Test failure when pool is not whitelisted
+    function testJoinGameFailurePoolNotWhitelisted() public {
+        // Setup: Add pool to whitelist
+        address player1Pool = address(0x2);
+        gameContract.addPoolToWhitelist(player1Pool);
+
+        // Setup: Generate player1's private key and address
+        uint256 player1PrivateKey = 1;
+        address player1 = vm.addr(player1PrivateKey);
+
+        // Setup: Create a game as player1
+        uint256 betAmount = 1 ether;
+        uint256 gameId = _createGame(player1, player1Pool, betAmount);
+
+        // Setup: Prepare player2 to join the game
+        address player2 = address(0x5);
+        vm.deal(player2, betAmount);
+
+        // Create a valid signature from player1
+        uint256 signatureExpiration = block.timestamp + 3600;
+        bytes memory signature = _generateJoinGameSignature(player1PrivateKey, gameId, player2, signatureExpiration);
+
+        // Test: Player2 tries to join with a non-whitelisted pool
+        address nonWhitelistedPool = address(0x7);
+
+        vm.expectRevert(abi.encodeWithSignature("PoolNotWhitelisted()"));
+        vm.prank(player2);
+        gameContract.joinGame{value: betAmount}(gameId, nonWhitelistedPool, signatureExpiration, signature);
+    }
+
+    // Test failure when bet amount is incorrect
+    function testJoinGameFailureInvalidBetAmount() public {
+        // Setup: Add pools to whitelist
+        address player1Pool = address(0x2);
+        address player2Pool = address(0x3);
+        gameContract.addPoolToWhitelist(player1Pool);
+        gameContract.addPoolToWhitelist(player2Pool);
+
+        // Setup: Generate player1's private key and address
+        uint256 player1PrivateKey = 1;
+        address player1 = vm.addr(player1PrivateKey);
+
+        // Setup: Create a game as player1
+        uint256 betAmount = 1 ether;
+        uint256 gameId = _createGame(player1, player1Pool, betAmount);
+
+        // Setup: Prepare player2 to join the game
+        address player2 = address(0x5);
+        vm.deal(player2, 0.5 ether);
+
+        // Create a valid signature from player1
+        uint256 signatureExpiration = block.timestamp + 3600;
+        bytes memory signature = _generateJoinGameSignature(player1PrivateKey, gameId, player2, signatureExpiration);
+
+        // Test: Player2 tries to join with incorrect bet amount
+        vm.expectRevert(abi.encodeWithSignature("InvalidBetAmount()"));
+        vm.prank(player2);
+        gameContract.joinGame{value: 0.5 ether}(gameId, player2Pool, signatureExpiration, signature);
+    }
+
+    // Test failure when signature is expired
+    function testJoinGameFailureSignatureExpired() public {
+        // Setup: Add pools to whitelist
+        address player1Pool = address(0x2);
+        address player2Pool = address(0x3);
+        gameContract.addPoolToWhitelist(player1Pool);
+        gameContract.addPoolToWhitelist(player2Pool);
+
+        // Setup: Generate player1's private key and address
+        uint256 player1PrivateKey = 1;
+        address player1 = vm.addr(player1PrivateKey);
+
+        // Setup: Create a game as player1
+        uint256 betAmount = 1 ether;
+        uint256 gameId = _createGame(player1, player1Pool, betAmount);
+
+        // Setup: Prepare player2 to join the game
+        address player2 = address(0x5);
+        vm.deal(player2, betAmount);
+
+        // Create an expired signature
+        uint256 expiredTimestamp = block.timestamp - 1;
+        bytes memory signature = _generateJoinGameSignature(player1PrivateKey, gameId, player2, expiredTimestamp);
+
+        // Test: Player2 tries to join with expired signature
+        vm.expectRevert(abi.encodeWithSignature("SignatureExpired()"));
+        vm.prank(player2);
+        gameContract.joinGame{value: betAmount}(gameId, player2Pool, expiredTimestamp, signature);
+    }
+
+    // Test failure when signature is invalid
+    function testJoinGameFailureInvalidSignature() public {
+        // Setup: Add pools to whitelist
+        address player1Pool = address(0x2);
+        address player2Pool = address(0x3);
+        gameContract.addPoolToWhitelist(player1Pool);
+        gameContract.addPoolToWhitelist(player2Pool);
+
+        // Setup: Generate player1's private key and address
+        uint256 player1PrivateKey = 1;
+        address player1 = vm.addr(player1PrivateKey);
+
+        // Setup: Create a game as player1
+        uint256 betAmount = 1 ether;
+        uint256 gameId = _createGame(player1, player1Pool, betAmount);
+
+        // Setup: Prepare player2 to join the game
+        address player2 = address(0x5);
+        vm.deal(player2, betAmount);
+
+        // Create a signature with a different private key
+        uint256 differentPrivateKey = 2;
+        uint256 signatureExpiration = block.timestamp + 3600;
+        bytes memory invalidSignature =
+            _generateJoinGameSignature(differentPrivateKey, gameId, player2, signatureExpiration);
+
+        // Test: Player2 tries to join with invalid signature
+        vm.expectRevert(abi.encodeWithSignature("InvalidSignature()"));
+        vm.prank(player2);
+        gameContract.joinGame{value: betAmount}(gameId, player2Pool, signatureExpiration, invalidSignature);
     }
 }
