@@ -1156,14 +1156,14 @@ contract GameContractTest is Test {
         token0.transfer(address(pair), swapAmount);
         pair.swap(0, expectedOutputAmount, swapper, "");
         vm.stopPrank();
-        
+
         // Advance the block timestamp to ensure the game has ended
         vm.warp(block.timestamp + 61);
 
         // Call forceFinishGame as backend
         vm.prank(backendAddress);
         gameContract.forceFinishGame(gameId, GameContract.Direction.Long, nonce1, GameContract.Direction.Short, nonce2);
-        
+
         // We don't check the event directly, just verify that player1 received both bet amounts
         // which indicates player1 is the winner
 
