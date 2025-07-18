@@ -326,27 +326,71 @@ contract GameContract is Ownable, EIP712 {
 
         // If the other player doesn't have an open position, finish the game
         if (otherPlayerPosition.state == PositionState.Closed) {
-            // Set game state to Finished
-            game.state = GameState.Finished;
-
-            // Determine the winner based on total PnL
-            address winner;
-            if (game.player1Pnl > game.player2Pnl) {
-                // Player 1 wins
-                winner = game.player1;
-                payable(game.player1).transfer(game.betAmount * 2);
-            } else if (game.player2Pnl > game.player1Pnl) {
-                // Player 2 wins
-                winner = game.player2;
-                payable(game.player2).transfer(game.betAmount * 2);
-            } else {
-                // It's a tie, return bets to each player
-                payable(game.player1).transfer(game.betAmount);
-                payable(game.player2).transfer(game.betAmount);
-            }
-
-            // Emit GameFinished event
-            emit GameFinished(gameId, winner, game.player1Pnl, game.player2Pnl);
+            _finalizeGame(game, gameId);
         }
+    }
+
+    // Internal function to handle game finalization logic
+    function _finalizeGame(Game storage game, uint256 gameId) internal {
+        // Set game state to Finished
+        game.state = GameState.Finished;
+
+        // Determine the winner based on total PnL
+        address winner;
+        if (game.player1Pnl > game.player2Pnl) {
+            // Player 1 wins
+            winner = game.player1;
+            payable(game.player1).transfer(game.betAmount * 2);
+        } else if (game.player2Pnl > game.player1Pnl) {
+            // Player 2 wins
+            winner = game.player2;
+            payable(game.player2).transfer(game.betAmount * 2);
+        } else {
+            // It's a tie, return bets to each player
+            payable(game.player1).transfer(game.betAmount);
+            payable(game.player2).transfer(game.betAmount);
+        }
+
+        // Emit GameFinished event
+        emit GameFinished(gameId, winner, game.player1Pnl, game.player2Pnl);
+    }
+
+    function forceFinishGame(
+        uint256 gameId,
+        Direction player1Direction,
+        uint256 player1Nonce,
+        Direction player2Direction,
+        uint256 player2Nonce
+    ) public {
+        Game storage game = games[gameId];
+
+        // Validate that caller is backendAddress or current timestamp is larger than gameEndTimestamp
+        bool isBackend = msg.sender == backendAddress;
+        bool isGameEnded = block.timestamp > game.gameEndTimestamp;
+
+        if (!isBackend && !isGameEnded) revert GameNotYetEnded();
+
+        // Close player1's position if it's open
+        if (game.player1Position.state == PositionState.Open) {
+            int256 pnl = _closePosition(
+                gameId, player1Direction, player1Nonce, game.player1, game.player1Position, game.player1Pool
+            );
+
+            // Update player1's PnL
+            game.player1Pnl += pnl;
+        }
+
+        // Close player2's position if it's open
+        if (game.player2Position.state == PositionState.Open) {
+            int256 pnl = _closePosition(
+                gameId, player2Direction, player2Nonce, game.player2, game.player2Position, game.player2Pool
+            );
+
+            // Update player2's PnL
+            game.player2Pnl += pnl;
+        }
+
+        // Finalize the game
+        _finalizeGame(game, gameId);
     }
 }
