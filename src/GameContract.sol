@@ -18,6 +18,7 @@ error PlayerNotInGame();
 error PositionAlreadyOpen();
 error PositionNotOpen();
 error InvalidHashedDirection();
+error GameNotYetEnded();
 
 contract GameContract is Ownable, EIP712 {
     event GameCreated(uint256 indexed gameId, address indexed player1, address pool, uint256 betAmount);
@@ -26,6 +27,7 @@ contract GameContract is Ownable, EIP712 {
     event PositionClosed(
         uint256 indexed gameId, address indexed player, uint256 closingPrice, Direction direction, int256 pnl
     );
+    event GameFinished(uint256 indexed gameId, address indexed winner, int256 player1Pnl, int256 player2Pnl);
 
     enum GameState {
         NotCreated,
@@ -64,8 +66,8 @@ contract GameContract is Ownable, EIP712 {
         int256 player2Pnl;
     }
 
-    mapping(uint256 => Game) private games;
-    uint256 private currentGameId;
+    mapping(uint256 => Game) public games;
+    uint256 public currentGameId;
 
     mapping(address => bool) public poolAddressWhitelist;
     address public backendAddress;
@@ -204,28 +206,15 @@ contract GameContract is Ownable, EIP712 {
         emit PositionPosted(gameId, msg.sender, openingPrice, hashedDirection);
     }
 
-    function closePosition(uint256 gameId, Direction direction, uint256 nonce) public {
-        Game storage game = games[gameId];
-
-        // Validate msg.sender is either player1 or player2
-        bool isPlayer1 = msg.sender == game.player1;
-        bool isPlayer2 = msg.sender == game.player2;
-        if (!isPlayer1 && !isPlayer2) revert PlayerNotInGame();
-
-        // Get the appropriate position and pool based on the player
-        Position storage position;
-        address pool;
-        if (isPlayer1) {
-            position = game.player1Position;
-            pool = game.player1Pool;
-        } else {
-            position = game.player2Position;
-            pool = game.player2Pool;
-        }
-
-        // Check that position has Open status
-        if (position.state != PositionState.Open) revert PositionNotOpen();
-
+    // Internal function to handle position closing logic
+    function _closePosition(
+        uint256 gameId,
+        Direction direction,
+        uint256 nonce,
+        address player,
+        Position storage position,
+        address pool
+    ) internal returns (int256) {
         // Validate that keccak256 hash of gameId + direction + nonce is equal to hashedDirection
         bytes32 calculatedHash = keccak256(abi.encode(gameId, direction, nonce));
         if (calculatedHash != position.hashedDirection) revert InvalidHashedDirection();
@@ -256,17 +245,108 @@ contract GameContract is Ownable, EIP712 {
             }
         }
 
+        // Set position to Closed state
+        position.state = PositionState.Closed;
+
+        // Emit event with PnL
+        emit PositionClosed(gameId, player, closingPrice, direction, pnl);
+
+        return pnl;
+    }
+
+    function closePosition(uint256 gameId, Direction direction, uint256 nonce) public {
+        Game storage game = games[gameId];
+
+        // Validate msg.sender is either player1 or player2
+        bool isPlayer1 = msg.sender == game.player1;
+        bool isPlayer2 = msg.sender == game.player2;
+        if (!isPlayer1 && !isPlayer2) revert PlayerNotInGame();
+
+        // Get the appropriate position and pool based on the player
+        Position storage position;
+        address pool;
+        if (isPlayer1) {
+            position = game.player1Position;
+            pool = game.player1Pool;
+        } else {
+            position = game.player2Position;
+            pool = game.player2Pool;
+        }
+
+        // Check that position has Open status
+        if (position.state != PositionState.Open) revert PositionNotOpen();
+
+        // Close the position and get PnL
+        int256 pnl = _closePosition(gameId, direction, nonce, msg.sender, position, pool);
+
         // Store the PnL in the appropriate player's field
         if (isPlayer1) {
             game.player1Pnl += pnl;
         } else {
             game.player2Pnl += pnl;
         }
+    }
 
-        // Set position to Closed state
-        position.state = PositionState.Closed;
+    function finishGame(uint256 gameId, Direction direction, uint256 nonce) public {
+        Game storage game = games[gameId];
 
-        // Emit event with PnL
-        emit PositionClosed(gameId, msg.sender, closingPrice, direction, pnl);
+        // Validate msg.sender is either player1 or player2
+        bool isPlayer1 = msg.sender == game.player1;
+        bool isPlayer2 = msg.sender == game.player2;
+        if (!isPlayer1 && !isPlayer2) revert PlayerNotInGame();
+
+        // Validate that current timestamp is larger than gameEndTimestamp
+        if (block.timestamp <= game.gameEndTimestamp) revert GameNotYetEnded();
+
+        // If player has active position, close it
+        Position storage playerPosition;
+        address playerPool;
+        if (isPlayer1) {
+            playerPosition = game.player1Position;
+            playerPool = game.player1Pool;
+        } else {
+            playerPosition = game.player2Position;
+            playerPool = game.player2Pool;
+        }
+
+        // Close player's position if it's open
+        if (playerPosition.state == PositionState.Open) {
+            int256 pnl = _closePosition(gameId, direction, nonce, msg.sender, playerPosition, playerPool);
+
+            // Update player's PnL
+            if (isPlayer1) {
+                game.player1Pnl += pnl;
+            } else {
+                game.player2Pnl += pnl;
+            }
+        }
+
+        // Check if the other player has an open position
+        Position storage otherPlayerPosition = isPlayer1 ? game.player2Position : game.player1Position;
+
+        // If the other player doesn't have an open position, finish the game
+        if (otherPlayerPosition.state == PositionState.Closed) {
+            // Set game state to Finished
+            game.state = GameState.Finished;
+
+            // Determine the winner based on total PnL
+            address winner;
+            if (game.player1Pnl > game.player2Pnl) {
+                // Player 1 wins
+                winner = game.player1;
+                payable(game.player1).transfer(game.betAmount * 2);
+            } else if (game.player2Pnl > game.player1Pnl) {
+                // Player 2 wins
+                winner = game.player2;
+                payable(game.player2).transfer(game.betAmount * 2);
+            } else {
+                // It's a tie, return bets to each player
+                payable(game.player1).transfer(game.betAmount);
+                payable(game.player2).transfer(game.betAmount);
+            }
+
+            // Emit GameFinished event
+            emit GameFinished(gameId, winner, game.player1Pnl, game.player2Pnl);
+        }
     }
 }
