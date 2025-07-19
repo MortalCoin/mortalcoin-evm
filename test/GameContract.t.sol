@@ -580,6 +580,34 @@ contract GameContractTest is Test {
         gameContract.postPosition(gameId, hashedDirection, invalidSignature);
     }
 
+    // Test failure when game has ended (current timestamp >= gameEndTimestamp)
+    function testPostPositionFailureGameEnded() public {
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game and have player2 join
+        uint256 gameId = _setupStartedGame(player1, player2);
+
+        // Setup: Generate backend private key and address
+        uint256 backendPrivateKey = 3;
+        address backendAddr = vm.addr(backendPrivateKey);
+        gameContract.updateBackendAddress(backendAddr);
+
+        // Create a hashed direction
+        bytes32 hashedDirection = keccak256(abi.encodePacked("UP"));
+
+        // Generate a valid signature from the backend
+        bytes memory signature = _generatePostPositionSignature(backendPrivateKey, gameId, player1, hashedDirection);
+
+        // Warp time forward past the game end time (gameEndTimestamp is set to block.timestamp + 60 in joinGame)
+        vm.warp(block.timestamp + 61);
+
+        // Expect revert when trying to post position after game has ended
+        vm.expectRevert(abi.encodeWithSignature("GameAlreadyEnded()"));
+        vm.prank(player1);
+        gameContract.postPosition(gameId, hashedDirection, signature);
+    }
+
     function testUniswapV2PairSwap() public {
         // This test performs a swap on the UniswapV2Pair created in setUp()
 
