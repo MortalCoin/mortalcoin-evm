@@ -28,35 +28,26 @@ contract GameContractTest is Test {
         user = address(0x1);
         backendAddress = address(0x3);
 
-        // Initialize GameContract
         gameContract = new GameContract(backendAddress);
 
-        // Initialize tokens
         token0 = new TestERC20("Token0", "TKN0", 1_000_000 ether);
         token1 = new TestERC20("Token1", "TKN1", 1_000_000 ether);
 
-        // Initialize factory and create pair
         factory = new MockUniswapV2Factory(owner);
         poolAddress = factory.createPair(address(token0), address(token1));
         pair = IUniswapV2Pair(poolAddress);
 
-        // Add liquidity to the pair
         token0.transfer(poolAddress, 100_000 ether);
         token1.transfer(poolAddress, 100_000 ether);
         pair.mint(owner);
-
-        // Note: We don't add the pool to the whitelist here
-        // so that tests can control when/if to add it
     }
 
     function testOwnerCanAddPoolToWhitelist() public {
-        // Owner should be able to add a pool to the whitelist
         gameContract.addPoolToWhitelist(poolAddress);
         assertTrue(gameContract.isPoolWhitelisted(poolAddress));
     }
 
     function testNonOwnerCannotAddPoolToWhitelist() public {
-        // Non-owner should not be able to add a pool to the whitelist
         vm.prank(user);
         vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", user));
         gameContract.addPoolToWhitelist(poolAddress);
@@ -66,10 +57,8 @@ contract GameContractTest is Test {
     }
 
     function testCreateGameWithWhitelistedPool() public {
-        // Add pool to whitelist
         gameContract.addPoolToWhitelist(poolAddress);
 
-        // Create a game with whitelisted pool
         vm.deal(user, 1 ether);
 
         vm.prank(user);
@@ -82,7 +71,6 @@ contract GameContractTest is Test {
     }
 
     function testCreateGameWithNonWhitelistedPool() public {
-        // Try to create a game with non-whitelisted pool
         vm.prank(user);
         vm.deal(user, 1 ether);
         vm.expectRevert(abi.encodeWithSignature("PoolNotWhitelisted()"));
@@ -91,35 +79,14 @@ contract GameContractTest is Test {
     }
 
     function testCreateGameAfterPreviousGame() public {
-        // Add pool to whitelist
         gameContract.addPoolToWhitelist(poolAddress);
 
-        // Create first game
         vm.prank(user);
         vm.deal(user, 2 ether);
         gameContract.createGame{value: 1 ether}(poolAddress);
 
-        // Create second game
         vm.prank(user);
         gameContract.createGame{value: 1 ether}(poolAddress);
-    }
-
-    // Note: This test is a placeholder to demonstrate how the custom error would be tested
-    // In a real environment, we would need access to manipulate the private lastGameId variable
-    function testPreviousGameAlreadyCreated() public {
-        // This test verifies that our custom error type is properly defined
-        // and can be used in expectRevert
-
-        // In a real test, we would:
-        // 1. Create a game
-        // 2. Reset the lastGameId (using VM storage manipulation)
-        // 3. Try to create another game with the same ID
-
-        // For now, we'll just verify we can use the custom error in expectRevert
-        vm.expectRevert(abi.encodeWithSignature("PreviousGameAlreadyCreated()"));
-        // Mock a revert with our custom error - this will be caught by expectRevert
-        address(0).call(abi.encodeWithSignature("nonExistentFunction()"));
-        // This line is never reached because the expectRevert catches the revert above
     }
 
     function testBackendAddressInitialization() public {
@@ -130,10 +97,8 @@ contract GameContractTest is Test {
     function testOwnerCanUpdateBackendAddress() public {
         address newBackendAddress = address(0x4);
 
-        // Owner should be able to update the backend address
         gameContract.updateBackendAddress(newBackendAddress);
 
-        // Verify the backend address was updated
         assertEq(gameContract.backendAddress(), newBackendAddress);
     }
 
@@ -443,7 +408,6 @@ contract GameContractTest is Test {
 
     // Test successful position posting for player1
     function testPostPositionSuccessPlayer1() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
@@ -462,11 +426,11 @@ contract GameContractTest is Test {
         bytes memory signature = _generatePostPositionSignature(backendPrivateKey, gameId, player1, hashedDirection);
 
         // Expect PositionPosted event to be emitted
-        vm.expectEmit(true, true, false, true);
+        vm.expectEmit(true, true, true, true);
         // Calculate expected price based on current reserves
         (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
         uint256 expectedPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
-        emit GameContract.PositionPosted(gameId, player1, expectedPrice, hashedDirection);
+        emit GameContract.PositionPosted(gameId, player1, poolAddress, expectedPrice, hashedDirection);
 
         // Post position as player1
         vm.prank(player1);
@@ -475,7 +439,6 @@ contract GameContractTest is Test {
 
     // Test successful position posting for player2
     function testPostPositionSuccessPlayer2() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
@@ -494,11 +457,11 @@ contract GameContractTest is Test {
         bytes memory signature = _generatePostPositionSignature(backendPrivateKey, gameId, player2, hashedDirection);
 
         // Expect PositionPosted event to be emitted
-        vm.expectEmit(true, true, false, true);
+        vm.expectEmit(true, true, true, true);
         // Calculate expected price based on current reserves
         (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
         uint256 expectedPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
-        emit GameContract.PositionPosted(gameId, player2, expectedPrice, hashedDirection);
+        emit GameContract.PositionPosted(gameId, player2, poolAddress, expectedPrice, hashedDirection);
 
         // Post position as player2
         vm.prank(player2);
@@ -510,7 +473,6 @@ contract GameContractTest is Test {
         // Setup: Add pool to whitelist
         gameContract.addPoolToWhitelist(poolAddress);
 
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
@@ -538,7 +500,6 @@ contract GameContractTest is Test {
 
     // Test failure when player is not in the game
     function testPostPositionFailurePlayerNotInGame() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
         address nonPlayer = vm.addr(4);
@@ -565,7 +526,6 @@ contract GameContractTest is Test {
 
     // Test failure when position is already open
     function testPostPositionFailurePositionAlreadyOpen() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
@@ -595,7 +555,6 @@ contract GameContractTest is Test {
 
     // Test failure when signature is invalid
     function testPostPositionFailureInvalidSignature() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
@@ -631,7 +590,6 @@ contract GameContractTest is Test {
         uint256 swapAmount = 1000 ether;
         token0.transfer(swapper, swapAmount);
 
-        // Record initial balances
         uint256 swapperInitialToken0Balance = token0.balanceOf(swapper);
         uint256 swapperInitialToken1Balance = token1.balanceOf(swapper);
 
@@ -651,7 +609,6 @@ contract GameContractTest is Test {
         // Transfer token0 to the pair contract
         token0.transfer(address(pair), swapAmount);
 
-        // Perform the swap: 0 token0 out, expectedOutputAmount token1 out
         pair.swap(0, expectedOutputAmount, swapper, "");
         vm.stopPrank();
 
@@ -729,18 +686,15 @@ contract GameContractTest is Test {
 
     // Test successful position closing for player1
     function testClosePositionSuccessPlayer1() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game with open positions
         (uint256 gameId, uint256 nonce,) = _setupGameWithOpenPositions(player1, player2);
 
         // Record opening price
         (uint112 openingReserve0, uint112 openingReserve1,) = pair.getReserves();
         uint256 openingPrice = uint256(openingReserve0) * 1e18 / uint256(openingReserve1);
 
-        // Create a swapper who will perform the swap to change the price
         address swapper = address(0x7);
 
         // For Long position, we want to increase the price (token0/token1)
@@ -752,7 +706,6 @@ contract GameContractTest is Test {
         // Calculate expected output amount based on reserves
         uint256 expectedOutputAmount = (uint256(openingReserve1) * swapAmount) / (uint256(openingReserve0) + swapAmount);
 
-        // Perform the swap
         vm.startPrank(swapper);
         token0.approve(address(pair), swapAmount);
         token0.transfer(address(pair), swapAmount);
@@ -768,8 +721,10 @@ contract GameContractTest is Test {
         int256 expectedPnl = int256((closingPrice - openingPrice) * 100 * 1e18 / openingPrice);
 
         // Expect PositionClosed event to be emitted with the correct PnL
-        vm.expectEmit(true, true, false, true);
-        emit GameContract.PositionClosed(gameId, player1, closingPrice, GameContract.Direction.Long, expectedPnl);
+        vm.expectEmit(true, true, true, true);
+        emit GameContract.PositionClosed(
+            gameId, player1, poolAddress, openingPrice, closingPrice, GameContract.Direction.Long, expectedPnl
+        );
 
         // Close position as player1
         vm.prank(player1);
@@ -778,18 +733,15 @@ contract GameContractTest is Test {
 
     // Test successful position closing for player2
     function testClosePositionSuccessPlayer2() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game with open positions
         (uint256 gameId,, uint256 nonce) = _setupGameWithOpenPositions(player1, player2);
 
         // Record opening price
         (uint112 openingReserve0, uint112 openingReserve1,) = pair.getReserves();
         uint256 openingPrice = uint256(openingReserve0) * 1e18 / uint256(openingReserve1);
 
-        // Create a swapper who will perform the swap to change the price
         address swapper = address(0x7);
 
         // For Short position, we want to decrease the price (token0/token1)
@@ -801,7 +753,6 @@ contract GameContractTest is Test {
         // Calculate expected output amount based on reserves
         uint256 expectedOutputAmount = (uint256(openingReserve0) * swapAmount) / (uint256(openingReserve1) + swapAmount);
 
-        // Perform the swap
         vm.startPrank(swapper);
         token1.approve(address(pair), swapAmount);
         token1.transfer(address(pair), swapAmount);
@@ -817,8 +768,10 @@ contract GameContractTest is Test {
         int256 expectedPnl = int256((openingPrice - closingPrice) * 100 * 1e18 / openingPrice);
 
         // Expect PositionClosed event to be emitted with the correct PnL
-        vm.expectEmit(true, true, false, true);
-        emit GameContract.PositionClosed(gameId, player2, closingPrice, GameContract.Direction.Short, expectedPnl);
+        vm.expectEmit(true, true, true, true);
+        emit GameContract.PositionClosed(
+            gameId, player2, poolAddress, openingPrice, closingPrice, GameContract.Direction.Short, expectedPnl
+        );
 
         // Close position as player2
         vm.prank(player2);
@@ -827,12 +780,10 @@ contract GameContractTest is Test {
 
     // Test failure when player is not in game
     function testClosePositionFailurePlayerNotInGame() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
         address nonPlayer = vm.addr(4);
 
-        // Setup: Create a game with open positions
         (uint256 gameId, uint256 nonce,) = _setupGameWithOpenPositions(player1, player2);
 
         // Expect revert when a non-player tries to close a position
@@ -843,11 +794,9 @@ contract GameContractTest is Test {
 
     // Test failure when position is not open
     function testClosePositionFailurePositionNotOpen() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game with open positions
         (uint256 gameId, uint256 nonce,) = _setupGameWithOpenPositions(player1, player2);
 
         // Close position as player1
@@ -862,11 +811,9 @@ contract GameContractTest is Test {
 
     // Test failure when hashed direction is invalid
     function testClosePositionFailureInvalidHashedDirection() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game with open positions
         (uint256 gameId,,) = _setupGameWithOpenPositions(player1, player2);
 
         // Try to close position with wrong direction
@@ -897,12 +844,10 @@ contract GameContractTest is Test {
 
     // Test that only players in the game can call finishGame
     function testFinishGameFailurePlayerNotInGame() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
         address nonPlayer = vm.addr(4);
 
-        // Setup: Create a game that's ready for finishing
         (uint256 gameId,,) = _setupGameReadyForFinishing(player1, player2);
 
         // Expect revert when a non-player tries to finish the game
@@ -913,11 +858,9 @@ contract GameContractTest is Test {
 
     // Test that finishGame reverts if called before game end time
     function testFinishGameFailureGameNotYetEnded() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game with open positions but don't warp time
         (uint256 gameId, uint256 nonce1,) = _setupGameWithOpenPositions(player1, player2);
 
         // Expect revert when trying to finish the game before it has ended
@@ -928,18 +871,15 @@ contract GameContractTest is Test {
 
     // Test closing a player's position when calling finishGame
     function testFinishGameClosesPlayerPosition() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game that's ready for finishing
         (uint256 gameId, uint256 nonce1,) = _setupGameReadyForFinishing(player1, player2);
 
         // Record opening price
         (uint112 openingReserve0, uint112 openingReserve1,) = pair.getReserves();
         uint256 openingPrice = uint256(openingReserve0) * 1e18 / uint256(openingReserve1);
 
-        // Create a swapper who will perform the swap to change the price
         address swapper = address(0x7);
 
         // For Long position, we want to increase the price (token0/token1)
@@ -949,7 +889,6 @@ contract GameContractTest is Test {
         // Calculate expected output amount based on reserves
         uint256 expectedOutputAmount = (uint256(openingReserve1) * swapAmount) / (uint256(openingReserve0) + swapAmount);
 
-        // Perform the swap
         vm.startPrank(swapper);
         token0.approve(address(pair), swapAmount);
         token0.transfer(address(pair), swapAmount);
@@ -964,8 +903,10 @@ contract GameContractTest is Test {
         int256 expectedPnl = int256((closingPrice - openingPrice) * 100 * 1e18 / openingPrice);
 
         // Expect PositionClosed event to be emitted with the correct PnL
-        vm.expectEmit(true, true, false, true);
-        emit GameContract.PositionClosed(gameId, player1, closingPrice, GameContract.Direction.Long, expectedPnl);
+        vm.expectEmit(true, true, true, true);
+        emit GameContract.PositionClosed(
+            gameId, player1, poolAddress, openingPrice, closingPrice, GameContract.Direction.Long, expectedPnl
+        );
 
         // Call finishGame as player1
         vm.prank(player1);
@@ -979,11 +920,9 @@ contract GameContractTest is Test {
 
     // Test game completion when both players' positions are closed
     function testFinishGameCompletesGameWhenBothPositionsClosed() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game that's ready for finishing
         (uint256 gameId, uint256 nonce1, uint256 nonce2) = _setupGameReadyForFinishing(player1, player2);
 
         // Close player2's position first
@@ -1007,14 +946,11 @@ contract GameContractTest is Test {
 
     // Test player1 wins and receives bet amount
     function testFinishGamePlayer1Wins() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game that's ready for finishing
         (uint256 gameId, uint256 nonce1, uint256 nonce2) = _setupGameReadyForFinishing(player1, player2);
 
-        // Create a swapper who will perform the swap to change the price
         address swapper = address(0x7);
 
         // Make a swap that will result in player1 (Long) having a higher PnL than player2 (Short)
@@ -1022,11 +958,9 @@ contract GameContractTest is Test {
         uint256 swapAmount = 50000 ether;
         token0.transfer(swapper, swapAmount);
 
-        // Get reserves
         (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
         uint256 expectedOutputAmount = (uint256(reserve1) * swapAmount) / (uint256(reserve0) + swapAmount);
 
-        // Perform the swap
         vm.startPrank(swapper);
         token0.approve(address(pair), swapAmount);
         token0.transfer(address(pair), swapAmount);
@@ -1054,14 +988,11 @@ contract GameContractTest is Test {
 
     // Test player2 wins and receives bet amount
     function testFinishGamePlayer2Wins() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game that's ready for finishing
         (uint256 gameId, uint256 nonce1, uint256 nonce2) = _setupGameReadyForFinishing(player1, player2);
 
-        // Create a swapper who will perform the swap to change the price
         address swapper = address(0x7);
 
         // Make a swap that will result in player2 (Short) having a higher PnL than player1 (Long)
@@ -1069,22 +1000,18 @@ contract GameContractTest is Test {
         uint256 swapAmount = 50000 ether;
         token1.transfer(swapper, swapAmount);
 
-        // Get reserves
         (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
         uint256 expectedOutputAmount = (uint256(reserve0) * swapAmount) / (uint256(reserve1) + swapAmount);
 
-        // Perform the swap
         vm.startPrank(swapper);
         token1.approve(address(pair), swapAmount);
         token1.transfer(address(pair), swapAmount);
         pair.swap(expectedOutputAmount, 0, swapper, "");
         vm.stopPrank();
 
-        // Close player1's position
         vm.prank(player1);
         gameContract.closePosition(gameId, GameContract.Direction.Long, nonce1);
 
-        // Record player2's initial balance
         uint256 player2InitialBalance = player2.balance;
 
         // Expect GameFinished event with player2 as winner
@@ -1101,18 +1028,15 @@ contract GameContractTest is Test {
 
     // Test tie scenario where both players receive their bet back
     function testFinishGameTie() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game that's ready for finishing
         (uint256 gameId, uint256 nonce1, uint256 nonce2) = _setupGameReadyForFinishing(player1, player2);
 
         // Close both positions without changing the price, resulting in equal PnL (0)
         vm.prank(player1);
         gameContract.closePosition(gameId, GameContract.Direction.Long, nonce1);
 
-        // Record initial balances
         uint256 player1InitialBalance = player1.balance;
         uint256 player2InitialBalance = player2.balance;
 
@@ -1127,18 +1051,14 @@ contract GameContractTest is Test {
 
     // Test forceFinishGame called by backend address
     function testForceFinishGameByBackend() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game with open positions
         (uint256 gameId, uint256 nonce1, uint256 nonce2) = _setupGameWithOpenPositions(player1, player2);
 
-        // Record initial balances
         uint256 player1InitialBalance = player1.balance;
         uint256 player2InitialBalance = player2.balance;
 
-        // Create a swapper who will perform the swap to change the price
         address swapper = address(0x7);
 
         // Make a swap that will result in player1 (Long) having a higher PnL than player2 (Short)
@@ -1146,11 +1066,9 @@ contract GameContractTest is Test {
         uint256 swapAmount = 500000 ether;
         token0.transfer(swapper, swapAmount);
 
-        // Get reserves
         (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
         uint256 expectedOutputAmount = (uint256(reserve1) * swapAmount) / (uint256(reserve0) + swapAmount);
 
-        // Perform the swap
         vm.startPrank(swapper);
         token0.approve(address(pair), swapAmount);
         token0.transfer(address(pair), swapAmount);
@@ -1173,29 +1091,23 @@ contract GameContractTest is Test {
 
     // Test forceFinishGame called after game end timestamp
     function testForceFinishGameAfterEndTime() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game that's ready for finishing
         (uint256 gameId, uint256 nonce1, uint256 nonce2) = _setupGameReadyForFinishing(player1, player2);
 
-        // Record initial balances
         uint256 player1InitialBalance = player1.balance;
         uint256 player2InitialBalance = player2.balance;
 
-        // Create a swapper who will perform the swap to change the price
         address swapper = address(0x7);
 
         // Make a swap that will result in player2 (Short) having a higher PnL than player1 (Long)
         uint256 swapAmount = 50000 ether;
         token1.transfer(swapper, swapAmount);
 
-        // Get reserves
         (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
         uint256 expectedOutputAmount = (uint256(reserve0) * swapAmount) / (uint256(reserve1) + swapAmount);
 
-        // Perform the swap
         vm.startPrank(swapper);
         token1.approve(address(pair), swapAmount);
         token1.transfer(address(pair), swapAmount);
@@ -1217,11 +1129,9 @@ contract GameContractTest is Test {
 
     // Test forceFinishGame fails when called by non-backend before game end
     function testForceFinishGameFailureNotBackendBeforeEnd() public {
-        // Setup: Generate player addresses
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        // Setup: Create a game with open positions (not past end time)
         (uint256 gameId, uint256 nonce1, uint256 nonce2) = _setupGameWithOpenPositions(player1, player2);
 
         // Call forceFinishGame as a random address (not backend) before game end time

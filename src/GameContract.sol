@@ -23,9 +23,21 @@ error GameNotYetEnded();
 contract GameContract is Ownable, EIP712 {
     event GameCreated(uint256 indexed gameId, address indexed player1, address pool, uint256 betAmount);
     event GameStarted(uint256 indexed gameId, address indexed player2, address pool);
-    event PositionPosted(uint256 indexed gameId, address indexed player, uint256 openingPrice, bytes32 hashedDirection);
+    event PositionPosted(
+        uint256 indexed gameId,
+        address indexed player,
+        address indexed pool,
+        uint256 openingPrice,
+        bytes32 hashedDirection
+    );
     event PositionClosed(
-        uint256 indexed gameId, address indexed player, uint256 closingPrice, Direction direction, int256 pnl
+        uint256 indexed gameId,
+        address indexed player,
+        address indexed pool,
+        uint256 openingPrice,
+        uint256 closingPrice,
+        Direction direction,
+        int256 pnl
     );
     event GameFinished(uint256 indexed gameId, address indexed winner, int256 player1Pnl, int256 player2Pnl);
 
@@ -203,7 +215,7 @@ contract GameContract is Ownable, EIP712 {
         position.state = PositionState.Open;
 
         // Emit event
-        emit PositionPosted(gameId, msg.sender, openingPrice, hashedDirection);
+        emit PositionPosted(gameId, msg.sender, pool, openingPrice, hashedDirection);
     }
 
     // Internal function to handle position closing logic
@@ -249,7 +261,7 @@ contract GameContract is Ownable, EIP712 {
         position.state = PositionState.Closed;
 
         // Emit event with PnL
-        emit PositionClosed(gameId, player, closingPrice, direction, pnl);
+        emit PositionClosed(gameId, player, pool, position.openingPrice, closingPrice, direction, pnl);
 
         return pnl;
     }
