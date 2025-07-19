@@ -20,6 +20,7 @@ error PositionNotOpen();
 error InvalidHashedDirection();
 error GameNotYetEnded();
 error GameAlreadyEnded();
+error NotBackendCaller();
 
 contract GameContract is Ownable, EIP712 {
     event GameCreated(uint256 indexed gameId, address indexed player1, address pool, uint256 betAmount);
@@ -373,7 +374,14 @@ contract GameContract is Ownable, EIP712 {
         bool isBackend = msg.sender == backendAddress;
         bool isGameEnded = block.timestamp > game.gameEndTimestamp;
 
-        if (!isBackend && !isGameEnded) revert GameNotYetEnded();
+        if (!isGameEnded) {
+            revert GameNotYetEnded();
+        }
+
+        if (!isBackend) {
+            // If not backend and game has not ended, revert
+            revert NotBackendCaller();
+        }
 
         // Close player1's position if it's open
         if (game.player1Position.state == PositionState.Open) {
@@ -381,7 +389,6 @@ contract GameContract is Ownable, EIP712 {
                 gameId, player1Direction, player1Nonce, game.player1, game.player1Position, game.player1Pool
             );
 
-            // Update player1's PnL
             game.player1Pnl += pnl;
         }
 
@@ -391,11 +398,9 @@ contract GameContract is Ownable, EIP712 {
                 gameId, player2Direction, player2Nonce, game.player2, game.player2Position, game.player2Pool
             );
 
-            // Update player2's PnL
             game.player2Pnl += pnl;
         }
 
-        // Finalize the game
         _finalizeGame(game, gameId);
     }
 }

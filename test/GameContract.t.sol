@@ -1107,7 +1107,7 @@ contract GameContractTest is Test {
         vm.warp(block.timestamp + 61);
 
         // Call forceFinishGame as backend
-        vm.prank(backendAddress);
+        vm.prank(gameContract.backendAddress());
         gameContract.forceFinishGame(gameId, GameContract.Direction.Long, nonce1, GameContract.Direction.Short, nonce2);
 
         // We don't check the event directly, just verify that player1 received both bet amounts
@@ -1117,46 +1117,8 @@ contract GameContractTest is Test {
         assertEq(player1.balance, player1InitialBalance + 2 ether, "Player1 should receive both bet amounts");
     }
 
-    // Test forceFinishGame called after game end timestamp
-    function testForceFinishGameAfterEndTime() public {
-        address player1 = vm.addr(1);
-        address player2 = vm.addr(2);
-
-        (uint256 gameId, uint256 nonce1, uint256 nonce2) = _setupGameReadyForFinishing(player1, player2);
-
-        uint256 player1InitialBalance = player1.balance;
-        uint256 player2InitialBalance = player2.balance;
-
-        address swapper = address(0x7);
-
-        // Make a swap that will result in player2 (Short) having a higher PnL than player1 (Long)
-        uint256 swapAmount = 50000 ether;
-        token1.transfer(swapper, swapAmount);
-
-        (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
-        uint256 expectedOutputAmount = (uint256(reserve0) * swapAmount) / (uint256(reserve1) + swapAmount);
-
-        vm.startPrank(swapper);
-        token1.approve(address(pair), swapAmount);
-        token1.transfer(address(pair), swapAmount);
-        pair.swap(expectedOutputAmount, 0, swapper, "");
-        vm.stopPrank();
-
-        // Expect GameFinished event with player2 as winner
-        vm.expectEmit(true, true, false, false);
-        emit GameContract.GameFinished(gameId, player2, 0, 0); // PnL values will be calculated by the contract
-
-        // Call forceFinishGame as a random address (not backend) after game end time
-        address randomAddress = address(0x9);
-        vm.prank(randomAddress);
-        gameContract.forceFinishGame(gameId, GameContract.Direction.Long, nonce1, GameContract.Direction.Short, nonce2);
-
-        // Verify player2 received the bet amount (2 ether)
-        assertEq(player2.balance, player2InitialBalance + 2 ether, "Player2 should receive both bet amounts");
-    }
-
     // Test forceFinishGame fails when called by non-backend before game end
-    function testForceFinishGameFailureNotBackendBeforeEnd() public {
+    function testForceFinishGameFailureBeforeEnd() public {
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
