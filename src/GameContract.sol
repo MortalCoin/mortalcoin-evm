@@ -26,6 +26,7 @@ error PlayerAlreadyInGame();
 contract GameContract is Ownable, EIP712 {
     event GameCreated(uint256 indexed gameId, address indexed player1, address pool, uint256 betAmount);
     event GameStarted(uint256 indexed gameId, address indexed player2, address pool);
+    event GameCancelled(uint256 indexed gameId, address indexed player1, uint256 betAmount);
     event PositionPosted(
         uint256 indexed gameId,
         address indexed player,
@@ -48,7 +49,8 @@ contract GameContract is Ownable, EIP712 {
         NotCreated,
         Created,
         Started,
-        Finished
+        Finished,
+        Cancelled
     }
 
     enum PositionState {
@@ -152,6 +154,28 @@ contract GameContract is Ownable, EIP712 {
         currentGameId++;
 
         return (currentId);
+    }
+    
+    function cancelGame(uint256 gameId) public {
+        Game storage game = games[gameId];
+        
+        // Validate that game is in created state
+        if (game.state != GameState.Created) revert GameNotInCreatedState();
+        
+        // Validate that the function is called by player1
+        if (msg.sender != game.player1) revert PlayerNotInGame();
+        
+        // Set game state to Cancelled
+        game.state = GameState.Cancelled;
+        
+        // Set playerGameInfo inGame to false for the player address
+        playerGameInfo[game.player1].inGame = false;
+        
+        // Transfer the bet back to player1
+        payable(game.player1).transfer(game.betAmount);
+        
+        // Emit GameCancelled event
+        emit GameCancelled(gameId, game.player1, game.betAmount);
     }
 
     function joinGame(uint256 gameId, address pool, uint256 signatureExpiration, bytes memory player1Signature)
