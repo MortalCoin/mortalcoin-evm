@@ -68,6 +68,12 @@ contract GameContractTest is Test {
         emit GameContract.GameCreated(0, user, poolAddress, 1 ether);
 
         gameContract.createGame{value: 1 ether}(poolAddress);
+
+        // Verify playerGameInfo is properly set for the creator
+        (bool inGame, uint256 gameId, GameContract.PlayerRole role) = gameContract.playerGameInfo(user);
+        assertTrue(inGame, "Player should be marked as in game");
+        assertEq(gameId, 0, "Game ID should be set to 0");
+        assertEq(uint256(role), uint256(GameContract.PlayerRole.Creator), "Player role should be Creator");
     }
 
     function testCreateGameWithNonWhitelistedPool() public {
@@ -81,12 +87,123 @@ contract GameContractTest is Test {
     function testCreateGameAfterPreviousGame() public {
         gameContract.addPoolToWhitelist(poolAddress);
 
-        vm.prank(user);
-        vm.deal(user, 2 ether);
-        gameContract.createGame{value: 1 ether}(poolAddress);
+        // Create first game with user1
+        address user1 = address(0x20);
+        vm.deal(user1, 1 ether);
+        vm.prank(user1);
+        uint256 gameId1 = gameContract.createGame{value: 1 ether}(poolAddress);
 
-        vm.prank(user);
-        gameContract.createGame{value: 1 ether}(poolAddress);
+        // Create second game with user2 (different user)
+        address user2 = address(0x21);
+        vm.deal(user2, 1 ether);
+        vm.prank(user2);
+        uint256 gameId2 = gameContract.createGame{value: 1 ether}(poolAddress);
+
+        // Verify both games were created with different IDs
+        assertEq(gameId2, gameId1 + 1, "Second game ID should be one more than first game ID");
+
+        // Verify both users are marked as in their respective games
+        (bool user1InGame, uint256 user1GameId, GameContract.PlayerRole user1Role) = gameContract.playerGameInfo(user1);
+        (bool user2InGame, uint256 user2GameId, GameContract.PlayerRole user2Role) = gameContract.playerGameInfo(user2);
+
+        assertTrue(user1InGame, "User1 should be marked as in game");
+        assertTrue(user2InGame, "User2 should be marked as in game");
+        assertEq(user1GameId, gameId1, "User1 should be in game1");
+        assertEq(user2GameId, gameId2, "User2 should be in game2");
+        assertEq(uint256(user1Role), uint256(GameContract.PlayerRole.Creator), "User1 role should be Creator");
+        assertEq(uint256(user2Role), uint256(GameContract.PlayerRole.Creator), "User2 role should be Creator");
+    }
+
+    // Test failure when player tries to create a game while already in a game
+    function testCreateGameFailurePlayerAlreadyInGame() public {
+        gameContract.addPoolToWhitelist(poolAddress);
+
+        // Setup: Create two players
+        address player1 = address(0x1234);
+        address player2 = address(0x5678);
+
+        // Player1 creates a game
+        vm.deal(player1, 2 ether);
+        vm.prank(player1);
+        uint256 gameId = gameContract.createGame{value: 1 ether}(poolAddress);
+
+        // Verify player1 is in a game
+        (bool inGame, uint256 player1GameId, GameContract.PlayerRole role) = gameContract.playerGameInfo(player1);
+        assertTrue(inGame, "Player1 should be marked as in game");
+        assertEq(player1GameId, gameId, "Game ID should match for player1");
+        assertEq(uint256(role), uint256(GameContract.PlayerRole.Creator), "Player1 role should be Creator");
+
+        // Player1 tries to create another game while already in a game
+        uint256 currentGameIdBefore = gameContract.currentGameId();
+
+        // This should fail with PlayerAlreadyInGame
+        vm.deal(player1, 1 ether); // Ensure player1 has enough ETH
+        vm.prank(player1);
+        (bool success,) =
+            address(gameContract).call{value: 1 ether}(abi.encodeWithSignature("createGame(address)", poolAddress));
+
+        assertFalse(success, "Creating a second game should fail");
+
+        // Verify player1's game info hasn't changed
+        (inGame, player1GameId, role) = gameContract.playerGameInfo(player1);
+        assertTrue(inGame, "Player1 should still be marked as in game");
+        assertEq(player1GameId, gameId, "Game ID should still match for player1");
+        assertEq(uint256(role), uint256(GameContract.PlayerRole.Creator), "Player1 role should still be Creator");
+
+        // Verify currentGameId hasn't changed
+        assertEq(gameContract.currentGameId(), currentGameIdBefore, "currentGameId should not have increased");
+
+        // Setup: Player2 joins the game
+        // First, create a private key for player1 to sign the join message
+        uint256 player1PrivateKey = 1234;
+        address player1WithKey = vm.addr(player1PrivateKey);
+
+        // Create a new game with player1WithKey
+        vm.deal(player1WithKey, 1 ether);
+        vm.prank(player1WithKey);
+        uint256 gameId2 = gameContract.createGame{value: 1 ether}(poolAddress);
+
+        // Player2 joins the game
+        vm.deal(player2, 1 ether);
+        uint256 signatureExpiration = block.timestamp + 3600;
+        bytes memory signature = _generateJoinGameSignature(player1PrivateKey, gameId2, player2, signatureExpiration);
+
+        vm.prank(player2);
+        gameContract.joinGame{value: 1 ether}(gameId2, poolAddress, signatureExpiration, signature);
+
+        // Verify player2 is in a game
+        uint256 player2GameId;
+        GameContract.PlayerRole player2Role;
+        (inGame, player2GameId, player2Role) = gameContract.playerGameInfo(player2);
+        assertTrue(inGame, "Player2 should be marked as in game");
+        assertEq(player2GameId, gameId2, "Game ID should match for player2");
+        assertEq(
+            uint256(player2Role), uint256(GameContract.PlayerRole.Participant), "Player2 role should be Participant"
+        );
+
+        // Player2 tries to create a game while already in a game
+        currentGameIdBefore = gameContract.currentGameId();
+
+        // This should fail with PlayerAlreadyInGame
+        vm.deal(player2, 1 ether); // Ensure player2 has enough ETH
+        vm.prank(player2);
+        (success,) =
+            address(gameContract).call{value: 1 ether}(abi.encodeWithSignature("createGame(address)", poolAddress));
+
+        assertFalse(success, "Creating a game while already in a game should fail");
+
+        // Verify player2's game info hasn't changed
+        (inGame, player2GameId, player2Role) = gameContract.playerGameInfo(player2);
+        assertTrue(inGame, "Player2 should still be marked as in game");
+        assertEq(player2GameId, gameId2, "Game ID should still match for player2");
+        assertEq(
+            uint256(player2Role),
+            uint256(GameContract.PlayerRole.Participant),
+            "Player2 role should still be Participant"
+        );
+
+        // Verify currentGameId hasn't changed
+        assertEq(gameContract.currentGameId(), currentGameIdBefore, "currentGameId should not have increased");
     }
 
     function testBackendAddressInitialization() public {
@@ -173,6 +290,13 @@ contract GameContractTest is Test {
         uint256 betAmount = 1 ether;
         uint256 gameId = _createGame(player1, player1Pool, betAmount);
 
+        // Verify playerGameInfo is properly set for player1 (creator)
+        (bool player1InGame, uint256 player1GameId, GameContract.PlayerRole player1Role) =
+            gameContract.playerGameInfo(player1);
+        assertTrue(player1InGame, "Player1 should be marked as in game");
+        assertEq(player1GameId, gameId, "Game ID should match for player1");
+        assertEq(uint256(player1Role), uint256(GameContract.PlayerRole.Creator), "Player1 role should be Creator");
+
         // Setup: Prepare player2 to join the game
         address player2 = address(0x5);
         vm.deal(player2, betAmount);
@@ -188,6 +312,15 @@ contract GameContractTest is Test {
         // Join the game as player2
         vm.prank(player2);
         gameContract.joinGame{value: betAmount}(gameId, player2Pool, signatureExpiration, signature);
+
+        // Verify playerGameInfo is properly set for player2 (participant)
+        (bool player2InGame, uint256 player2GameId, GameContract.PlayerRole player2Role) =
+            gameContract.playerGameInfo(player2);
+        assertTrue(player2InGame, "Player2 should be marked as in game");
+        assertEq(player2GameId, gameId, "Game ID should match for player2");
+        assertEq(
+            uint256(player2Role), uint256(GameContract.PlayerRole.Participant), "Player2 role should be Participant"
+        );
     }
 
     // Test failure when game is not in Created state
@@ -344,6 +477,60 @@ contract GameContractTest is Test {
         vm.expectRevert(abi.encodeWithSignature("InvalidSignature()"));
         vm.prank(player2);
         gameContract.joinGame{value: betAmount}(gameId, player2Pool, signatureExpiration, invalidSignature);
+    }
+
+    // Test that a player cannot join a game when already in a game
+    function testPlayerCannotJoinGameWhenAlreadyInGame() public {
+        // Setup: Add pool to whitelist
+        gameContract.addPoolToWhitelist(poolAddress);
+
+        // Generate private keys for the creators and link them to addresses
+        uint256 creator1PrivateKey = 100;
+        uint256 creator2PrivateKey = 101;
+        address creator1 = vm.addr(creator1PrivateKey); // Generate address from private key
+        address creator2 = vm.addr(creator2PrivateKey); // Generate address from private key
+
+        // Creator1 creates game1
+        vm.deal(creator1, 1 ether);
+        vm.prank(creator1);
+        uint256 gameId1 = gameContract.createGame{value: 1 ether}(poolAddress);
+
+        // Creator2 creates game2
+        vm.deal(creator2, 1 ether);
+        vm.prank(creator2);
+        uint256 gameId2 = gameContract.createGame{value: 1 ether}(poolAddress);
+
+        // Setup: Create a player who will try to join both games
+        address player = address(0x102);
+        vm.deal(player, 2 ether);
+
+        // Player joins game1
+        uint256 signatureExpiration = block.timestamp + 3600;
+        bytes memory signature1 = _generateJoinGameSignature(creator1PrivateKey, gameId1, player, signatureExpiration);
+
+        vm.prank(player);
+        gameContract.joinGame{value: 1 ether}(gameId1, poolAddress, signatureExpiration, signature1);
+
+        // Verify player is now in game1
+        (bool inGame, uint256 playerGameId, GameContract.PlayerRole playerRole) = gameContract.playerGameInfo(player);
+        assertTrue(inGame, "Player should be marked as in game");
+        assertEq(playerGameId, gameId1, "Player should be in game1");
+        assertEq(uint256(playerRole), uint256(GameContract.PlayerRole.Participant), "Player role should be Participant");
+
+        // Player tries to join game2 while already in game1
+        bytes memory signature2 = _generateJoinGameSignature(creator2PrivateKey, gameId2, player, signatureExpiration);
+
+        vm.expectRevert(abi.encodeWithSignature("PlayerAlreadyInGame()"));
+        vm.prank(player);
+        gameContract.joinGame{value: 1 ether}(gameId2, poolAddress, signatureExpiration, signature2);
+
+        // Verify player is still in game1 and not in game2
+        (inGame, playerGameId, playerRole) = gameContract.playerGameInfo(player);
+        assertTrue(inGame, "Player should still be marked as in game");
+        assertEq(playerGameId, gameId1, "Player should still be in game1");
+        assertEq(
+            uint256(playerRole), uint256(GameContract.PlayerRole.Participant), "Player role should still be Participant"
+        );
     }
 
     // Helper function to generate a valid signature for posting a position
