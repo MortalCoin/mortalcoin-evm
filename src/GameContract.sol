@@ -155,25 +155,25 @@ contract GameContract is Ownable, EIP712 {
 
         return (currentId);
     }
-    
+
     function cancelGame(uint256 gameId) public {
         Game storage game = games[gameId];
-        
+
         // Validate that game is in created state
         if (game.state != GameState.Created) revert GameNotInCreatedState();
-        
+
         // Validate that the function is called by player1
         if (msg.sender != game.player1) revert PlayerNotInGame();
-        
+
         // Set game state to Cancelled
         game.state = GameState.Cancelled;
-        
+
         // Set playerGameInfo inGame to false for the player address
         playerGameInfo[game.player1].inGame = false;
-        
+
         // Transfer the bet back to player1
         payable(game.player1).transfer(game.betAmount);
-        
+
         // Emit GameCancelled event
         emit GameCancelled(gameId, game.player1, game.betAmount);
     }

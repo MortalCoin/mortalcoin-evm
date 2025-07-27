@@ -99,7 +99,7 @@ contract CancelGameTest is Test {
         uint256 gameBetAmount;
         address gamePlayer1;
         GameContract.GameState gameState;
-        (gameBetAmount, gamePlayer1, , , , , gameState, , , , ) = gameContract.games(gameId);
+        (gameBetAmount, gamePlayer1,,,,, gameState,,,,) = gameContract.games(gameId);
         assertEq(uint256(gameState), uint256(GameContract.GameState.Created), "Game should be in Created state");
         assertEq(gamePlayer1, player1, "Game player1 should be set correctly");
         assertEq(gameBetAmount, betAmount, "Game bet amount should be set correctly");
@@ -125,7 +125,7 @@ contract CancelGameTest is Test {
         gameContract.cancelGame(gameId);
 
         // Verify game is now in Cancelled state
-        (,,,,,, gameState,,,, ) = gameContract.games(gameId);
+        (,,,,,, gameState,,,,) = gameContract.games(gameId);
         assertEq(uint256(gameState), uint256(GameContract.GameState.Cancelled), "Game should be in Cancelled state");
 
         // Verify player1 is no longer in a game
@@ -133,7 +133,9 @@ contract CancelGameTest is Test {
         assertFalse(inGame, "Player1 should no longer be marked as in game");
 
         // Verify player1 received their bet amount back
-        assertEq(player1.balance, player1BalanceBefore + betAmount, "Player1 should have received their bet amount back");
+        assertEq(
+            player1.balance, player1BalanceBefore + betAmount, "Player1 should have received their bet amount back"
+        );
     }
 
     // Test failure when trying to cancel a game that's not in Created state
@@ -160,7 +162,7 @@ contract CancelGameTest is Test {
 
         // Verify game is in Started state
         GameContract.GameState gameState;
-        (,,,,,, gameState,,,, ) = gameContract.games(gameId);
+        (,,,,,, gameState,,,,) = gameContract.games(gameId);
         assertEq(uint256(gameState), uint256(GameContract.GameState.Started), "Game should be in Started state");
 
         // Expect revert when trying to cancel a game not in Created state
@@ -183,7 +185,7 @@ contract CancelGameTest is Test {
         // Verify game is in Created state
         address gamePlayer1;
         GameContract.GameState gameState;
-        (, gamePlayer1,,,,, gameState,,,, ) = gameContract.games(gameId);
+        (, gamePlayer1,,,,, gameState,,,,) = gameContract.games(gameId);
         assertEq(uint256(gameState), uint256(GameContract.GameState.Created), "Game should be in Created state");
         assertEq(gamePlayer1, player1, "Game player1 should be set correctly");
 
@@ -202,7 +204,7 @@ contract CancelGameTest is Test {
         address player1 = address(0x1234);
         address player2 = address(0x5678);
         uint256 betAmount = 1 ether;
-        
+
         uint256 gameId1 = _createGame(player1, poolAddress, betAmount);
         uint256 gameId2 = _createGame(player2, poolAddress, betAmount);
 
@@ -216,7 +218,7 @@ contract CancelGameTest is Test {
 
         // Verify game1 is now in Cancelled state
         GameContract.GameState gameState1;
-        (,,,,,, gameState1,,,, ) = gameContract.games(gameId1);
+        (,,,,,, gameState1,,,,) = gameContract.games(gameId1);
         assertEq(uint256(gameState1), uint256(GameContract.GameState.Cancelled), "Game1 should be in Cancelled state");
 
         // Verify player1 is no longer in a game
@@ -225,7 +227,9 @@ contract CancelGameTest is Test {
         assertFalse(inGame1, "Player1 should no longer be marked as in game");
 
         // Verify player1 received their bet amount back
-        assertEq(player1.balance, player1BalanceBefore + betAmount, "Player1 should have received their bet amount back");
+        assertEq(
+            player1.balance, player1BalanceBefore + betAmount, "Player1 should have received their bet amount back"
+        );
 
         // Cancel the second game as player2
         vm.prank(player2);
@@ -233,7 +237,7 @@ contract CancelGameTest is Test {
 
         // Verify game2 is now in Cancelled state
         GameContract.GameState gameState2;
-        (,,,,,, gameState2,,,, ) = gameContract.games(gameId2);
+        (,,,,,, gameState2,,,,) = gameContract.games(gameId2);
         assertEq(uint256(gameState2), uint256(GameContract.GameState.Cancelled), "Game2 should be in Cancelled state");
 
         // Verify player2 is no longer in a game
@@ -242,7 +246,9 @@ contract CancelGameTest is Test {
         assertFalse(inGame2, "Player2 should no longer be marked as in game");
 
         // Verify player2 received their bet amount back
-        assertEq(player2.balance, player2BalanceBefore + betAmount, "Player2 should have received their bet amount back");
+        assertEq(
+            player2.balance, player2BalanceBefore + betAmount, "Player2 should have received their bet amount back"
+        );
     }
 
     // Test that a player can create a new game after cancelling a previous one
@@ -272,7 +278,7 @@ contract CancelGameTest is Test {
         // Verify the new game was created successfully
         address gamePlayer1;
         GameContract.GameState gameState;
-        (, gamePlayer1,,,,, gameState,,,, ) = gameContract.games(gameId2);
+        (, gamePlayer1,,,,, gameState,,,,) = gameContract.games(gameId2);
         assertEq(uint256(gameState), uint256(GameContract.GameState.Created), "New game should be in Created state");
         assertEq(gamePlayer1, player1, "New game player1 should be set correctly");
 
