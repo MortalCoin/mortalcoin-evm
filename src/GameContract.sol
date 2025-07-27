@@ -21,6 +21,7 @@ error InvalidHashedDirection();
 error GameNotYetEnded();
 error GameAlreadyEnded();
 error NotBackendCaller();
+error PlayerAlreadyInGame();
 
 contract GameContract is Ownable, EIP712 {
     event GameCreated(uint256 indexed gameId, address indexed player1, address pool, uint256 betAmount);
@@ -60,6 +61,12 @@ contract GameContract is Ownable, EIP712 {
         Short
     }
 
+    enum PlayerRole {
+        None,
+        Creator,
+        Participant
+    }
+
     struct Position {
         uint256 openingPrice;
         bytes32 hashedDirection;
@@ -82,6 +89,15 @@ contract GameContract is Ownable, EIP712 {
 
     mapping(uint256 => Game) public games;
     uint256 public currentGameId;
+
+    // Player tracking map to check if an address is in a game
+    struct PlayerGameInfo {
+        bool inGame;
+        uint256 gameId;
+        PlayerRole role;
+    }
+
+    mapping(address => PlayerGameInfo) public playerGameInfo;
 
     mapping(address => bool) public poolAddressWhitelist;
     address public backendAddress;
@@ -111,6 +127,9 @@ contract GameContract is Ownable, EIP712 {
         if (games[currentId].state != GameState.NotCreated) revert PreviousGameAlreadyCreated();
         if (!isPoolWhitelisted(pool)) revert PoolNotWhitelisted();
 
+        // Check if player is already in a game
+        if (playerGameInfo[msg.sender].inGame) revert PlayerAlreadyInGame();
+
         games[currentId] = Game({
             betAmount: msg.value,
             player1: msg.sender,
@@ -124,6 +143,9 @@ contract GameContract is Ownable, EIP712 {
             player1Pnl: 0,
             player2Pnl: 0
         });
+
+        // Track that player is now in a game as creator
+        playerGameInfo[msg.sender] = PlayerGameInfo({inGame: true, gameId: currentId, role: PlayerRole.Creator});
 
         emit GameCreated(currentId, msg.sender, pool, msg.value);
 
@@ -146,6 +168,9 @@ contract GameContract is Ownable, EIP712 {
 
         if (block.timestamp >= signatureExpiration) revert SignatureExpired();
 
+        // Check if player is already in a game
+        if (playerGameInfo[msg.sender].inGame) revert PlayerAlreadyInGame();
+
         bytes32 structHash = keccak256(
             abi.encode(
                 keccak256("JoinGame(uint256 gameId,address player2,uint256 signatureExpiration)"),
@@ -163,6 +188,9 @@ contract GameContract is Ownable, EIP712 {
         game.player2 = msg.sender;
         game.player2Pool = pool;
         game.state = GameState.Started;
+
+        // Track that player is now in a game as participant
+        playerGameInfo[msg.sender] = PlayerGameInfo({inGame: true, gameId: gameId, role: PlayerRole.Participant});
 
         emit GameStarted(gameId, msg.sender, pool);
     }
@@ -340,6 +368,10 @@ contract GameContract is Ownable, EIP712 {
     function _finalizeGame(Game storage game, uint256 gameId) internal {
         // Set game state to Finished
         game.state = GameState.Finished;
+
+        // Clear player game statuses
+        playerGameInfo[game.player1].inGame = false;
+        playerGameInfo[game.player2].inGame = false;
 
         // Determine the winner based on total PnL
         address winner;
