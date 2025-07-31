@@ -63,6 +63,11 @@ contract GameContract is Ownable, EIP712 {
         Short
     }
 
+    enum StableToken {
+        Token0,
+        Token1
+    }
+
     enum PlayerRole {
         None,
         Creator,
@@ -101,7 +106,12 @@ contract GameContract is Ownable, EIP712 {
 
     mapping(address => PlayerGameInfo) public playerGameInfo;
 
-    mapping(address => bool) public poolAddressWhitelist;
+    struct PoolInfo {
+        bool isWhitelisted;
+        StableToken stableToken;
+    }
+
+    mapping(address => PoolInfo) public poolAddressWhitelist;
     address public backendAddress;
 
     constructor(address initialBackendAddress) Ownable(msg.sender) EIP712("MortalCoin", "1") {
@@ -112,16 +122,20 @@ contract GameContract is Ownable, EIP712 {
         backendAddress = newBackendAddress;
     }
 
-    function addPoolToWhitelist(address poolAddress) public onlyOwner {
-        poolAddressWhitelist[poolAddress] = true;
+    function addPoolToWhitelist(address poolAddress, StableToken stableToken) public onlyOwner {
+        poolAddressWhitelist[poolAddress] = PoolInfo({isWhitelisted: true, stableToken: stableToken});
     }
 
     function removePoolFromWhitelist(address poolAddress) public onlyOwner {
-        poolAddressWhitelist[poolAddress] = false;
+        poolAddressWhitelist[poolAddress].isWhitelisted = false;
     }
 
     function isPoolWhitelisted(address poolAddress) public view returns (bool) {
-        return poolAddressWhitelist[poolAddress];
+        return poolAddressWhitelist[poolAddress].isWhitelisted;
+    }
+
+    function getPoolStableToken(address poolAddress) public view returns (StableToken) {
+        return poolAddressWhitelist[poolAddress].stableToken;
     }
 
     function createGame(address pool) public payable returns (uint256) {
@@ -255,9 +269,7 @@ contract GameContract is Ownable, EIP712 {
 
         if (recoveredSigner != backendAddress) revert InvalidSignature();
 
-        IUniswapV2Pair pairContract = IUniswapV2Pair(pool);
-        (uint112 reserve0, uint112 reserve1,) = pairContract.getReserves();
-        uint256 openingPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
+        uint256 openingPrice = _calculatePrice(pool);
 
         position.openingPrice = openingPrice;
         position.hashedDirection = hashedDirection;
@@ -265,6 +277,22 @@ contract GameContract is Ownable, EIP712 {
 
         // Emit event
         emit PositionPosted(gameId, msg.sender, pool, openingPrice, hashedDirection);
+    }
+
+    // Internal function to calculate price based on pool reserves and stable token
+    function _calculatePrice(address pool) internal view returns (uint256) {
+        IUniswapV2Pair pairContract = IUniswapV2Pair(pool);
+        (uint112 reserve0, uint112 reserve1,) = pairContract.getReserves();
+
+        StableToken stableToken = getPoolStableToken(pool);
+
+        if (stableToken == StableToken.Token0) {
+            // If token0 is stable, divide token0 by token1
+            return uint256(reserve0) * 1e18 / uint256(reserve1);
+        } else {
+            // If token1 is stable, divide token1 by token0
+            return uint256(reserve1) * 1e18 / uint256(reserve0);
+        }
     }
 
     // Internal function to handle position closing logic
@@ -281,28 +309,26 @@ contract GameContract is Ownable, EIP712 {
         if (calculatedHash != position.hashedDirection) revert InvalidHashedDirection();
 
         // Calculate current price in the pool
-        IUniswapV2Pair pairContract = IUniswapV2Pair(pool);
-        (uint112 reserve0, uint112 reserve1,) = pairContract.getReserves();
-        uint256 closingPrice = uint256(reserve0) * 1e18 / uint256(reserve1);
+        uint256 closingPrice = _calculatePrice(pool);
 
         // Calculate PnL for a simulated $100 trade
-        // token0 is expected to be a stable dollar coin
+        // Either token0 or token1 can be the stable token, as specified in the poolAddressWhitelist
         int256 pnl;
         if (direction == Direction.Long) {
             // For Long positions, profit when price increases
             // Calculate: (closingPrice - openingPrice) / openingPrice * $100
             if (closingPrice > position.openingPrice) {
-                pnl = int256((closingPrice - position.openingPrice) * 100 * 1e18 / position.openingPrice);
+                pnl = int256((closingPrice - position.openingPrice) * 100 / position.openingPrice);
             } else {
-                pnl = -int256((position.openingPrice - closingPrice) * 100 * 1e18 / position.openingPrice);
+                pnl = -int256((position.openingPrice - closingPrice) * 100 / position.openingPrice);
             }
         } else {
             // For Short positions, profit when price decreases
             // Calculate: (openingPrice - closingPrice) / openingPrice * $100
             if (closingPrice < position.openingPrice) {
-                pnl = int256((position.openingPrice - closingPrice) * 100 * 1e18 / position.openingPrice);
+                pnl = int256((position.openingPrice - closingPrice) * 100 / position.openingPrice);
             } else {
-                pnl = -int256((closingPrice - position.openingPrice) * 100 * 1e18 / position.openingPrice);
+                pnl = -int256((closingPrice - position.openingPrice) * 100 / position.openingPrice);
             }
         }
 

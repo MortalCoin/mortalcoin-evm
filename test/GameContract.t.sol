@@ -43,21 +43,21 @@ contract GameContractTest is Test {
     }
 
     function testOwnerCanAddPoolToWhitelist() public {
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
         assertTrue(gameContract.isPoolWhitelisted(poolAddress));
     }
 
     function testNonOwnerCannotAddPoolToWhitelist() public {
         vm.prank(user);
         vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", user));
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Verify the pool is not whitelisted
         assertFalse(gameContract.isPoolWhitelisted(poolAddress));
     }
 
     function testCreateGameWithWhitelistedPool() public {
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         vm.deal(user, 1 ether);
 
@@ -85,7 +85,7 @@ contract GameContractTest is Test {
     }
 
     function testCreateGameAfterPreviousGame() public {
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Create first game with user1
         address user1 = address(0x20);
@@ -116,7 +116,7 @@ contract GameContractTest is Test {
 
     // Test failure when player tries to create a game while already in a game
     function testCreateGameFailurePlayerAlreadyInGame() public {
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Create two players
         address player1 = address(0x1234);
@@ -279,8 +279,8 @@ contract GameContractTest is Test {
         // Setup: Add pools to whitelist
         address player1Pool = address(0x2);
         address player2Pool = address(0x3);
-        gameContract.addPoolToWhitelist(player1Pool);
-        gameContract.addPoolToWhitelist(player2Pool);
+        gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
+        gameContract.addPoolToWhitelist(player2Pool, GameContract.StableToken.Token0);
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -328,8 +328,8 @@ contract GameContractTest is Test {
         // Setup: Add pools to whitelist
         address player1Pool = address(0x2);
         address player2Pool = address(0x3);
-        gameContract.addPoolToWhitelist(player1Pool);
-        gameContract.addPoolToWhitelist(player2Pool);
+        gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
+        gameContract.addPoolToWhitelist(player2Pool, GameContract.StableToken.Token0);
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -361,7 +361,7 @@ contract GameContractTest is Test {
     function testJoinGameFailurePoolNotWhitelisted() public {
         // Setup: Add pool to whitelist
         address player1Pool = address(0x2);
-        gameContract.addPoolToWhitelist(player1Pool);
+        gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -392,8 +392,8 @@ contract GameContractTest is Test {
         // Setup: Add pools to whitelist
         address player1Pool = address(0x2);
         address player2Pool = address(0x3);
-        gameContract.addPoolToWhitelist(player1Pool);
-        gameContract.addPoolToWhitelist(player2Pool);
+        gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
+        gameContract.addPoolToWhitelist(player2Pool, GameContract.StableToken.Token0);
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -422,8 +422,8 @@ contract GameContractTest is Test {
         // Setup: Add pools to whitelist
         address player1Pool = address(0x2);
         address player2Pool = address(0x3);
-        gameContract.addPoolToWhitelist(player1Pool);
-        gameContract.addPoolToWhitelist(player2Pool);
+        gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
+        gameContract.addPoolToWhitelist(player2Pool, GameContract.StableToken.Token0);
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -452,8 +452,8 @@ contract GameContractTest is Test {
         // Setup: Add pools to whitelist
         address player1Pool = address(0x2);
         address player2Pool = address(0x3);
-        gameContract.addPoolToWhitelist(player1Pool);
-        gameContract.addPoolToWhitelist(player2Pool);
+        gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
+        gameContract.addPoolToWhitelist(player2Pool, GameContract.StableToken.Token0);
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -482,7 +482,7 @@ contract GameContractTest is Test {
     // Test that a player cannot join a game when already in a game
     function testPlayerCannotJoinGameWhenAlreadyInGame() public {
         // Setup: Add pool to whitelist
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Generate private keys for the creators and link them to addresses
         uint256 creator1PrivateKey = 100;
@@ -572,7 +572,7 @@ contract GameContractTest is Test {
     // Helper function to set up a game in Started state
     function _setupStartedGame(address player1, address player2) internal returns (uint256) {
         // Add pools to whitelist
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Generate player1's private key
         uint256 player1PrivateKey = 1;
@@ -658,7 +658,7 @@ contract GameContractTest is Test {
     // Test failure when game is not in Started state
     function testPostPositionFailureGameNotInStartedState() public {
         // Setup: Add pool to whitelist
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
@@ -933,7 +933,7 @@ contract GameContractTest is Test {
 
         // Calculate expected PnL for a Long position (profit when price increases)
         // PnL = (closingPrice - openingPrice) / openingPrice * $100
-        int256 expectedPnl = int256((closingPrice - openingPrice) * 100 * 1e18 / openingPrice);
+        int256 expectedPnl = int256((closingPrice - openingPrice) * 100 / openingPrice);
 
         // Expect PositionClosed event to be emitted with the correct PnL
         vm.expectEmit(true, true, true, true);
@@ -980,7 +980,7 @@ contract GameContractTest is Test {
 
         // Calculate expected PnL for a Short position (profit when price decreases)
         // PnL = (openingPrice - closingPrice) / openingPrice * $100
-        int256 expectedPnl = int256((openingPrice - closingPrice) * 100 * 1e18 / openingPrice);
+        int256 expectedPnl = int256((openingPrice - closingPrice) * 100 / openingPrice);
 
         // Expect PositionClosed event to be emitted with the correct PnL
         vm.expectEmit(true, true, true, true);
@@ -1087,7 +1087,7 @@ contract GameContractTest is Test {
     // Test that finishGame reverts if game is not in Started state
     function testFinishGameFailureGameNotInStartedState() public {
         // Setup: Add pool to whitelist
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         address player1 = vm.addr(1);
 
@@ -1136,7 +1136,7 @@ contract GameContractTest is Test {
         uint256 closingPrice = uint256(closingReserve0) * 1e18 / uint256(closingReserve1);
 
         // Calculate expected PnL for a Long position (profit when price increases)
-        int256 expectedPnl = int256((closingPrice - openingPrice) * 100 * 1e18 / openingPrice);
+        int256 expectedPnl = int256((closingPrice - openingPrice) * 100 / openingPrice);
 
         // Expect PositionClosed event to be emitted with the correct PnL
         vm.expectEmit(true, true, true, true);
@@ -1342,7 +1342,7 @@ contract GameContractTest is Test {
     // Test forceFinishGame fails when game is not in Started state
     function testForceFinishGameFailureNotInStartedState() public {
         // Setup: Add pool to whitelist
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);

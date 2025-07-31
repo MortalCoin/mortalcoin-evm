@@ -88,7 +88,7 @@ contract CancelGameTest is Test {
     // Test successful game cancellation by the creator
     function testCancelGameSuccess() public {
         // Setup: Add pool to whitelist
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Create a game as player1
         address player1 = address(0x1234);
@@ -141,7 +141,7 @@ contract CancelGameTest is Test {
     // Test failure when trying to cancel a game that's not in Created state
     function testCancelGameFailureGameNotInCreatedState() public {
         // Setup: Add pools to whitelist
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -174,7 +174,7 @@ contract CancelGameTest is Test {
     // Test failure when a non-creator tries to cancel the game
     function testCancelGameFailureNonCreator() public {
         // Setup: Add pool to whitelist
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Create a game as player1
         address player1 = address(0x1234);
@@ -198,7 +198,7 @@ contract CancelGameTest is Test {
     // Test cancellation of multiple games
     function testCancelMultipleGames() public {
         // Setup: Add pool to whitelist
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Create two games with different players
         address player1 = address(0x1234);
@@ -254,7 +254,7 @@ contract CancelGameTest is Test {
     // Test that a player can create a new game after cancelling a previous one
     function testCreateGameAfterCancellation() public {
         // Setup: Add pool to whitelist
-        gameContract.addPoolToWhitelist(poolAddress);
+        gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Create a game as player1
         address player1 = address(0x1234);
