@@ -429,6 +429,9 @@ contract GameContract is Ownable, EIP712 {
     ) public {
         Game storage game = games[gameId];
 
+        // Validate that game is in Started state
+        if (game.state != GameState.Started) revert GameNotInStartedState();
+
         // Validate that caller is backendAddress or current timestamp is larger than gameEndTimestamp
         bool isBackend = msg.sender == backendAddress;
         bool isGameEnded = block.timestamp > game.gameEndTimestamp;

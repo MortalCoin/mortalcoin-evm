@@ -1338,4 +1338,35 @@ contract GameContractTest is Test {
         vm.prank(randomAddress);
         gameContract.forceFinishGame(gameId, GameContract.Direction.Long, nonce1, GameContract.Direction.Short, nonce2);
     }
+
+    // Test forceFinishGame fails when game is not in Started state
+    function testForceFinishGameFailureNotInStartedState() public {
+        // Setup: Add pool to whitelist
+        gameContract.addPoolToWhitelist(poolAddress);
+
+        address player1 = vm.addr(1);
+        address player2 = vm.addr(2);
+
+        // Setup: Create a game but don't start it (game will be in Created state)
+        vm.deal(player1, 1 ether);
+        vm.prank(player1);
+        uint256 gameId = gameContract.createGame{value: 1 ether}(poolAddress);
+
+        // Setup: Generate backend private key and address
+        uint256 backendPrivateKey = 3;
+        address backendAddr = vm.addr(backendPrivateKey);
+        gameContract.updateBackendAddress(backendAddr);
+
+        // Advance the block timestamp to ensure the game has "ended" (even though it hasn't started)
+        vm.warp(block.timestamp + 3600);
+
+        // Create nonces for the test
+        uint256 nonce1 = 12345;
+        uint256 nonce2 = 67890;
+
+        // Expect revert when trying to force finish a game not in Started state
+        vm.expectRevert(abi.encodeWithSignature("GameNotInStartedState()"));
+        vm.prank(backendAddr);
+        gameContract.forceFinishGame(gameId, GameContract.Direction.Long, nonce1, GameContract.Direction.Short, nonce2);
+    }
 }
