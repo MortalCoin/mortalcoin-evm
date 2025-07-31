@@ -349,6 +349,9 @@ contract GameContract is Ownable, EIP712 {
     function finishGame(uint256 gameId, Direction direction, uint256 nonce) public {
         Game storage game = games[gameId];
 
+        // Validate that game is in Started state
+        if (game.state != GameState.Started) revert GameNotInStartedState();
+
         bool isPlayer1 = msg.sender == game.player1;
         bool isPlayer2 = msg.sender == game.player2;
         if (!isPlayer1 && !isPlayer2) revert PlayerNotInGame();

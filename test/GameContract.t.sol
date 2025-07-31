@@ -1084,6 +1084,27 @@ contract GameContractTest is Test {
         gameContract.finishGame(gameId, GameContract.Direction.Long, nonce1);
     }
 
+    // Test that finishGame reverts if game is not in Started state
+    function testFinishGameFailureGameNotInStartedState() public {
+        // Setup: Add pool to whitelist
+        gameContract.addPoolToWhitelist(poolAddress);
+
+        address player1 = vm.addr(1);
+
+        // Setup: Create a game but don't start it (it remains in Created state)
+        vm.deal(player1, 1 ether);
+        vm.prank(player1);
+        uint256 gameId = gameContract.createGame{value: 1 ether}(poolAddress);
+
+        // Fast forward time past the game end timestamp (60 seconds is the default)
+        vm.warp(block.timestamp + 61);
+
+        // Expect revert when trying to finish a game that is not in Started state
+        vm.expectRevert(abi.encodeWithSignature("GameNotInStartedState()"));
+        vm.prank(player1);
+        gameContract.finishGame(gameId, GameContract.Direction.Long, 12345);
+    }
+
     // Test closing a player's position when calling finishGame
     function testFinishGameClosesPlayerPosition() public {
         address player1 = vm.addr(1);
