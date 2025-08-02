@@ -22,6 +22,8 @@ error GameNotYetEnded();
 error GameAlreadyEnded();
 error NotBackendCaller();
 error PlayerAlreadyInGame();
+error ZeroFeesToCollect();
+error FeeTransferFailed();
 
 contract GameContract is Ownable, EIP712 {
     event GameCreated(uint256 indexed gameId, address indexed player1, address pool, uint256 betAmount);
@@ -44,6 +46,7 @@ contract GameContract is Ownable, EIP712 {
         int256 pnl
     );
     event GameFinished(uint256 indexed gameId, address indexed winner, int256 player1Pnl, int256 player2Pnl);
+    event FeesWithdrawn(uint256 amount);
 
     enum GameState {
         NotCreated,
@@ -96,6 +99,10 @@ contract GameContract is Ownable, EIP712 {
 
     mapping(uint256 => Game) public games;
     uint256 public currentGameId;
+    uint256 public activeGames;
+
+    uint256 public feeBps;
+    uint256 public collectedFees;
 
     // Player tracking map to check if an address is in a game
     struct PlayerGameInfo {
@@ -116,6 +123,8 @@ contract GameContract is Ownable, EIP712 {
 
     constructor(address initialBackendAddress) Ownable(msg.sender) EIP712("MortalCoin", "1") {
         backendAddress = initialBackendAddress;
+        // default fee is 1 percent
+        feeBps = 100;
     }
 
     function updateBackendAddress(address newBackendAddress) public onlyOwner {
@@ -229,6 +238,7 @@ contract GameContract is Ownable, EIP712 {
 
         // Track that player is now in a game as participant
         playerGameInfo[msg.sender] = PlayerGameInfo({inGame: true, gameId: gameId, role: PlayerRole.Participant});
+        activeGames += 1;
 
         emit GameStarted(gameId, msg.sender, pool);
     }
@@ -311,24 +321,24 @@ contract GameContract is Ownable, EIP712 {
         // Calculate current price in the pool
         uint256 closingPrice = _calculatePrice(pool);
 
-        // Calculate PnL for a simulated $100 trade
+        // Calculate PnL in basis points
         // Either token0 or token1 can be the stable token, as specified in the poolAddressWhitelist
         int256 pnl;
         if (direction == Direction.Long) {
             // For Long positions, profit when price increases
-            // Calculate: (closingPrice - openingPrice) / openingPrice * $100
+            // Calculate: (closingPrice - openingPrice) * 10000 / openingPrice
             if (closingPrice > position.openingPrice) {
-                pnl = int256((closingPrice - position.openingPrice) * 100 / position.openingPrice);
+                pnl = int256((closingPrice - position.openingPrice) * 10000 / position.openingPrice);
             } else {
-                pnl = -int256((position.openingPrice - closingPrice) * 100 / position.openingPrice);
+                pnl = -int256((position.openingPrice - closingPrice) * 10000 / position.openingPrice);
             }
         } else {
             // For Short positions, profit when price decreases
-            // Calculate: (openingPrice - closingPrice) / openingPrice * $100
+            // Calculate: (openingPrice - closingPrice) * 10000 / openingPrice
             if (closingPrice < position.openingPrice) {
-                pnl = int256((position.openingPrice - closingPrice) * 100 / position.openingPrice);
+                pnl = int256((position.openingPrice - closingPrice) * 10000 / position.openingPrice);
             } else {
-                pnl = -int256((closingPrice - position.openingPrice) * 100 / position.openingPrice);
+                pnl = -int256((closingPrice - position.openingPrice) * 10000 / position.openingPrice);
             }
         }
 
@@ -425,17 +435,24 @@ contract GameContract is Ownable, EIP712 {
         // Clear player game statuses
         playerGameInfo[game.player1].inGame = false;
         playerGameInfo[game.player2].inGame = false;
+        if (activeGames > 0) {
+            activeGames -= 1;
+        }
 
         // Determine the winner based on total PnL
         address winner;
         if (game.player1Pnl > game.player2Pnl) {
             // Player 1 wins
             winner = game.player1;
-            payable(game.player1).transfer(game.betAmount * 2);
+            uint256 fee = game.betAmount * feeBps * 2 / 10000;
+            payable(game.player1).transfer(game.betAmount * 2 - fee);
+            collectedFees += fee;
         } else if (game.player2Pnl > game.player1Pnl) {
             // Player 2 wins
             winner = game.player2;
-            payable(game.player2).transfer(game.betAmount * 2);
+            uint256 fee = game.betAmount * feeBps * 2 / 10000;
+            payable(game.player2).transfer(game.betAmount * 2 - fee);
+            collectedFees += fee;
         } else {
             // It's a tie, return bets to each player
             payable(game.player1).transfer(game.betAmount);
@@ -490,5 +507,20 @@ contract GameContract is Ownable, EIP712 {
         }
 
         _finalizeGame(game, gameId);
+    }
+
+    function withdrawFee() public onlyOwner {
+        if (collectedFees == 0) {
+            revert ZeroFeesToCollect();
+        }
+
+        uint256 toWithdraw = collectedFees;
+        collectedFees = 0;
+        (bool success,) = owner().call{value: toWithdraw}("");
+        if (!success) {
+            revert FeeTransferFailed();
+        }
+
+        emit FeesWithdrawn(toWithdraw);
     }
 }

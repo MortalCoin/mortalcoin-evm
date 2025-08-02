@@ -24,10 +24,11 @@ contract CancelGameTest is Test {
     IUniswapV2Pair public pair;
 
     function setUp() public {
-        owner = address(this);
+        owner = makeAddr("owner");
         user = address(0x1);
         backendAddress = address(0x3);
 
+        vm.startPrank(owner);
         gameContract = new GameContract(backendAddress);
 
         token0 = new TestERC20("Token0", "TKN0", 1_000_000 ether);
@@ -40,6 +41,7 @@ contract CancelGameTest is Test {
         token0.transfer(poolAddress, 100_000 ether);
         token1.transfer(poolAddress, 100_000 ether);
         pair.mint(owner);
+        vm.stopPrank();
     }
 
     // Helper function to create a game and return the game ID
@@ -88,6 +90,7 @@ contract CancelGameTest is Test {
     // Test successful game cancellation by the creator
     function testCancelGameSuccess() public {
         // Setup: Add pool to whitelist
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Create a game as player1
@@ -141,6 +144,7 @@ contract CancelGameTest is Test {
     // Test failure when trying to cancel a game that's not in Created state
     function testCancelGameFailureGameNotInCreatedState() public {
         // Setup: Add pools to whitelist
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Generate player1's private key and address
@@ -174,6 +178,7 @@ contract CancelGameTest is Test {
     // Test failure when a non-creator tries to cancel the game
     function testCancelGameFailureNonCreator() public {
         // Setup: Add pool to whitelist
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Create a game as player1
@@ -198,6 +203,7 @@ contract CancelGameTest is Test {
     // Test cancellation of multiple games
     function testCancelMultipleGames() public {
         // Setup: Add pool to whitelist
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Create two games with different players
@@ -254,6 +260,7 @@ contract CancelGameTest is Test {
     // Test that a player can create a new game after cancelling a previous one
     function testCreateGameAfterCancellation() public {
         // Setup: Add pool to whitelist
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Create a game as player1

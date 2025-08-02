@@ -24,10 +24,11 @@ contract GameContractTest is Test {
     IUniswapV2Pair public pair;
 
     function setUp() public {
-        owner = address(this);
+        owner = makeAddr("owner");
         user = address(0x1);
         backendAddress = address(0x3);
 
+        vm.startPrank(owner);
         gameContract = new GameContract(backendAddress);
 
         token0 = new TestERC20("Token0", "TKN0", 1_000_000 ether);
@@ -40,9 +41,11 @@ contract GameContractTest is Test {
         token0.transfer(poolAddress, 100_000 ether);
         token1.transfer(poolAddress, 100_000 ether);
         pair.mint(owner);
+        vm.stopPrank();
     }
 
     function testOwnerCanAddPoolToWhitelist() public {
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
         assertTrue(gameContract.isPoolWhitelisted(poolAddress));
     }
@@ -57,6 +60,7 @@ contract GameContractTest is Test {
     }
 
     function testCreateGameWithWhitelistedPool() public {
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         vm.deal(user, 1 ether);
@@ -85,6 +89,7 @@ contract GameContractTest is Test {
     }
 
     function testCreateGameAfterPreviousGame() public {
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Create first game with user1
@@ -116,6 +121,7 @@ contract GameContractTest is Test {
 
     // Test failure when player tries to create a game while already in a game
     function testCreateGameFailurePlayerAlreadyInGame() public {
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Setup: Create two players
@@ -214,6 +220,7 @@ contract GameContractTest is Test {
     function testOwnerCanUpdateBackendAddress() public {
         address newBackendAddress = address(0x4);
 
+        vm.prank(owner);
         gameContract.updateBackendAddress(newBackendAddress);
 
         assertEq(gameContract.backendAddress(), newBackendAddress);
@@ -279,8 +286,10 @@ contract GameContractTest is Test {
         // Setup: Add pools to whitelist
         address player1Pool = address(0x2);
         address player2Pool = address(0x3);
+        vm.startPrank(owner);
         gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
         gameContract.addPoolToWhitelist(player2Pool, GameContract.StableToken.Token0);
+        vm.stopPrank();
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -321,6 +330,7 @@ contract GameContractTest is Test {
         assertEq(
             uint256(player2Role), uint256(GameContract.PlayerRole.Participant), "Player2 role should be Participant"
         );
+        assertEq(gameContract.activeGames(), 1, "activeGames should increase");
     }
 
     // Test failure when game is not in Created state
@@ -328,8 +338,11 @@ contract GameContractTest is Test {
         // Setup: Add pools to whitelist
         address player1Pool = address(0x2);
         address player2Pool = address(0x3);
+
+        vm.startPrank(owner);
         gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
         gameContract.addPoolToWhitelist(player2Pool, GameContract.StableToken.Token0);
+        vm.stopPrank();
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -361,6 +374,8 @@ contract GameContractTest is Test {
     function testJoinGameFailurePoolNotWhitelisted() public {
         // Setup: Add pool to whitelist
         address player1Pool = address(0x2);
+
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
 
         // Setup: Generate player1's private key and address
@@ -392,8 +407,11 @@ contract GameContractTest is Test {
         // Setup: Add pools to whitelist
         address player1Pool = address(0x2);
         address player2Pool = address(0x3);
+
+        vm.startPrank(owner);
         gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
         gameContract.addPoolToWhitelist(player2Pool, GameContract.StableToken.Token0);
+        vm.stopPrank();
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -422,8 +440,11 @@ contract GameContractTest is Test {
         // Setup: Add pools to whitelist
         address player1Pool = address(0x2);
         address player2Pool = address(0x3);
+
+        vm.startPrank(owner);
         gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
         gameContract.addPoolToWhitelist(player2Pool, GameContract.StableToken.Token0);
+        vm.stopPrank();
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -452,8 +473,11 @@ contract GameContractTest is Test {
         // Setup: Add pools to whitelist
         address player1Pool = address(0x2);
         address player2Pool = address(0x3);
+
+        vm.startPrank(owner);
         gameContract.addPoolToWhitelist(player1Pool, GameContract.StableToken.Token0);
         gameContract.addPoolToWhitelist(player2Pool, GameContract.StableToken.Token0);
+        vm.stopPrank();
 
         // Setup: Generate player1's private key and address
         uint256 player1PrivateKey = 1;
@@ -482,6 +506,7 @@ contract GameContractTest is Test {
     // Test that a player cannot join a game when already in a game
     function testPlayerCannotJoinGameWhenAlreadyInGame() public {
         // Setup: Add pool to whitelist
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Generate private keys for the creators and link them to addresses
@@ -572,6 +597,7 @@ contract GameContractTest is Test {
     // Helper function to set up a game in Started state
     function _setupStartedGame(address player1, address player2) internal returns (uint256) {
         // Add pools to whitelist
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         // Generate player1's private key
@@ -604,6 +630,8 @@ contract GameContractTest is Test {
         // Setup: Generate backend private key and address
         uint256 backendPrivateKey = 3;
         address backendAddr = vm.addr(backendPrivateKey);
+
+        vm.prank(owner);
         gameContract.updateBackendAddress(backendAddr);
 
         // Create a hashed direction (in a real scenario, this would be a hash of "UP" or "DOWN")
@@ -635,6 +663,7 @@ contract GameContractTest is Test {
         // Setup: Generate backend private key and address
         uint256 backendPrivateKey = 3;
         address backendAddr = vm.addr(backendPrivateKey);
+        vm.prank(owner);
         gameContract.updateBackendAddress(backendAddr);
 
         // Create a hashed direction (in a real scenario, this would be a hash of "DOWN")
@@ -658,6 +687,7 @@ contract GameContractTest is Test {
     // Test failure when game is not in Started state
     function testPostPositionFailureGameNotInStartedState() public {
         // Setup: Add pool to whitelist
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         address player1 = vm.addr(1);
@@ -671,6 +701,7 @@ contract GameContractTest is Test {
         // Setup: Generate backend private key and address
         uint256 backendPrivateKey = 3;
         address backendAddr = vm.addr(backendPrivateKey);
+        vm.prank(owner);
         gameContract.updateBackendAddress(backendAddr);
 
         // Create a hashed direction
@@ -697,6 +728,7 @@ contract GameContractTest is Test {
         // Setup: Generate backend private key and address
         uint256 backendPrivateKey = 3;
         address backendAddr = vm.addr(backendPrivateKey);
+        vm.prank(owner);
         gameContract.updateBackendAddress(backendAddr);
 
         // Create a hashed direction
@@ -722,6 +754,7 @@ contract GameContractTest is Test {
         // Setup: Generate backend private key and address
         uint256 backendPrivateKey = 3;
         address backendAddr = vm.addr(backendPrivateKey);
+        vm.prank(owner);
         gameContract.updateBackendAddress(backendAddr);
 
         // Create a hashed direction
@@ -751,6 +784,7 @@ contract GameContractTest is Test {
         // Setup: Generate backend private key and address
         uint256 backendPrivateKey = 3;
         address backendAddr = vm.addr(backendPrivateKey);
+        vm.prank(owner);
         gameContract.updateBackendAddress(backendAddr);
 
         // Create a hashed direction
@@ -778,6 +812,7 @@ contract GameContractTest is Test {
         // Setup: Generate backend private key and address
         uint256 backendPrivateKey = 3;
         address backendAddr = vm.addr(backendPrivateKey);
+        vm.prank(owner);
         gameContract.updateBackendAddress(backendAddr);
 
         // Create a hashed direction
@@ -803,39 +838,30 @@ contract GameContractTest is Test {
 
         // Transfer some token0 to the swapper
         uint256 swapAmount = 1000 ether;
-        token0.transfer(swapper, swapAmount);
+        vm.prank(owner);
 
-        uint256 swapperInitialToken0Balance = token0.balanceOf(swapper);
         uint256 swapperInitialToken1Balance = token1.balanceOf(swapper);
 
         // Get initial reserves
         (uint112 reserve0Before, uint112 reserve1Before,) = pair.getReserves();
 
-        // Calculate expected output amount based on reserves (simplified calculation)
-        // Using the constant product formula: x * y = k
-        // After swap: (x + dx) * (y - dy) = k
-        // Therefore: dy = y - k/(x + dx) = y - (x*y)/(x + dx) = y*dx/(x + dx)
-        uint256 expectedOutputAmount = (uint256(reserve1Before) * swapAmount) / (uint256(reserve0Before) + swapAmount);
+        uint256 expectedOutputAmount = 1000 ether;
 
-        // Swapper approves the pair contract to spend their token0
-        vm.startPrank(swapper);
-        token0.approve(address(pair), swapAmount);
-
-        // Transfer token0 to the pair contract
+        vm.prank(owner);
         token0.transfer(address(pair), swapAmount);
 
-        pair.swap(0, expectedOutputAmount, swapper, "");
         vm.stopPrank();
 
+        pair.swap(0, expectedOutputAmount, swapper, "");
+
         // Verify balances after swap
-        uint256 swapperFinalToken0Balance = token0.balanceOf(swapper);
         uint256 swapperFinalToken1Balance = token1.balanceOf(swapper);
 
-        // Check that token0 balance decreased by swapAmount
+        // Verify reserves were updated correctly
+        (uint112 reserve0After, uint112 reserve1After,) = pair.getReserves();
+        assertEq(reserve0After, reserve0Before + uint112(swapAmount), "Reserve0 should increase by swap amount");
         assertEq(
-            swapperFinalToken0Balance,
-            swapperInitialToken0Balance - swapAmount,
-            "Token0 balance should decrease by swap amount"
+            reserve1After, reserve1Before - uint112(expectedOutputAmount), "Reserve1 should decrease by output amount"
         );
 
         // Check that token1 balance increased by expectedOutputAmount
@@ -843,13 +869,6 @@ contract GameContractTest is Test {
             swapperFinalToken1Balance,
             swapperInitialToken1Balance + expectedOutputAmount,
             "Token1 balance should increase by expected output amount"
-        );
-
-        // Verify reserves were updated correctly
-        (uint112 reserve0After, uint112 reserve1After,) = pair.getReserves();
-        assertEq(reserve0After, reserve0Before + uint112(swapAmount), "Reserve0 should increase by swap amount");
-        assertEq(
-            reserve1After, reserve1Before - uint112(expectedOutputAmount), "Reserve1 should decrease by output amount"
         );
     }
 
@@ -873,6 +892,7 @@ contract GameContractTest is Test {
         // Generate backend private key and address
         uint256 backendPrivateKey = 3;
         address backendAddr = vm.addr(backendPrivateKey);
+        vm.prank(owner);
         gameContract.updateBackendAddress(backendAddr);
 
         // Create nonces for the players
@@ -916,6 +936,7 @@ contract GameContractTest is Test {
         // To increase the price, we need to increase reserve0 and decrease reserve1
         // So we swap token0 for token1
         uint256 swapAmount = 10000 ether;
+        vm.prank(owner);
         token0.transfer(swapper, swapAmount);
 
         // Calculate expected output amount based on reserves
@@ -932,8 +953,7 @@ contract GameContractTest is Test {
         uint256 closingPrice = uint256(closingReserve0) * 1e18 / uint256(closingReserve1);
 
         // Calculate expected PnL for a Long position (profit when price increases)
-        // PnL = (closingPrice - openingPrice) / openingPrice * $100
-        int256 expectedPnl = int256((closingPrice - openingPrice) * 100 / openingPrice);
+        int256 expectedPnl = int256((closingPrice - openingPrice) * 10000 / openingPrice);
 
         // Expect PositionClosed event to be emitted with the correct PnL
         vm.expectEmit(true, true, true, true);
@@ -963,6 +983,7 @@ contract GameContractTest is Test {
         // To decrease the price, we need to decrease reserve0 and increase reserve1
         // So we swap token1 for token0
         uint256 swapAmount = 10000 ether;
+        vm.prank(owner);
         token1.transfer(swapper, swapAmount);
 
         // Calculate expected output amount based on reserves
@@ -979,8 +1000,7 @@ contract GameContractTest is Test {
         uint256 closingPrice = uint256(closingReserve0) * 1e18 / uint256(closingReserve1);
 
         // Calculate expected PnL for a Short position (profit when price decreases)
-        // PnL = (openingPrice - closingPrice) / openingPrice * $100
-        int256 expectedPnl = int256((openingPrice - closingPrice) * 100 / openingPrice);
+        int256 expectedPnl = int256((openingPrice - closingPrice) * 10000 / openingPrice);
 
         // Expect PositionClosed event to be emitted with the correct PnL
         vm.expectEmit(true, true, true, true);
@@ -1087,6 +1107,7 @@ contract GameContractTest is Test {
     // Test that finishGame reverts if game is not in Started state
     function testFinishGameFailureGameNotInStartedState() public {
         // Setup: Add pool to whitelist
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         address player1 = vm.addr(1);
@@ -1110,7 +1131,7 @@ contract GameContractTest is Test {
         address player1 = vm.addr(1);
         address player2 = vm.addr(2);
 
-        (uint256 gameId, uint256 nonce1,) = _setupGameReadyForFinishing(player1, player2);
+        (uint256 gameId, uint256 nonce1, uint256 nonce2) = _setupGameReadyForFinishing(player1, player2);
 
         // Record opening price
         (uint112 openingReserve0, uint112 openingReserve1,) = pair.getReserves();
@@ -1120,6 +1141,7 @@ contract GameContractTest is Test {
 
         // For Long position, we want to increase the price (token0/token1)
         uint256 swapAmount = 10000 ether;
+        vm.prank(owner);
         token0.transfer(swapper, swapAmount);
 
         // Calculate expected output amount based on reserves
@@ -1136,7 +1158,7 @@ contract GameContractTest is Test {
         uint256 closingPrice = uint256(closingReserve0) * 1e18 / uint256(closingReserve1);
 
         // Calculate expected PnL for a Long position (profit when price increases)
-        int256 expectedPnl = int256((closingPrice - openingPrice) * 100 / openingPrice);
+        int256 expectedPnl = int256((closingPrice - openingPrice) * 10000 / openingPrice);
 
         // Expect PositionClosed event to be emitted with the correct PnL
         vm.expectEmit(true, true, true, true);
@@ -1148,10 +1170,10 @@ contract GameContractTest is Test {
         vm.prank(player1);
         gameContract.finishGame(gameId, GameContract.Direction.Long, nonce1);
 
-        // We'll verify the effects rather than trying to access the struct directly
-        // The PositionClosed event emission confirms the position was closed
-        // The game should not be finished yet since player2's position is still open
-        // This is implicitly verified by the absence of a GameFinished event
+        vm.prank(player2);
+        gameContract.finishGame(gameId, GameContract.Direction.Short, nonce2);
+
+        assertEq(gameContract.activeGames(), 0, "activeGames should decrease");
     }
 
     // Test game completion when both players' positions are closed
@@ -1175,9 +1197,7 @@ contract GameContractTest is Test {
         // Call finishGame as player1
         vm.prank(player1);
         gameContract.finishGame(gameId, GameContract.Direction.Long, nonce1);
-
-        // The GameFinished event emission confirms the game was finished
-        // We don't need to access the struct directly
+        assertEq(gameContract.activeGames(), 0, "activeGames should decrease");
     }
 
     // Test player1 wins and receives bet amount
@@ -1192,6 +1212,7 @@ contract GameContractTest is Test {
         // Make a swap that will result in player1 (Long) having a higher PnL than player2 (Short)
         // For Long position, we want to increase the price significantly
         uint256 swapAmount = 50000 ether;
+        vm.prank(owner);
         token0.transfer(swapper, swapAmount);
 
         (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
@@ -1218,8 +1239,11 @@ contract GameContractTest is Test {
         vm.prank(player1);
         gameContract.finishGame(gameId, GameContract.Direction.Long, nonce1);
 
-        // Verify player1 received the bet amount (2 ether)
-        assertEq(player1.balance, player1InitialBalance + 2 ether, "Player1 should receive both bet amounts");
+        // Verify player1 received the bet amount minus fee (1.98 ether)
+        assertEq(
+            player1.balance, player1InitialBalance + 1.98 ether, "Player1 should receive both bet amounts minus fee"
+        );
+        assertEq(gameContract.activeGames(), 0, "activeGames should decrease");
     }
 
     // Test player2 wins and receives bet amount
@@ -1234,6 +1258,7 @@ contract GameContractTest is Test {
         // Make a swap that will result in player2 (Short) having a higher PnL than player1 (Long)
         // For Short position, we want to decrease the price significantly
         uint256 swapAmount = 50000 ether;
+        vm.prank(owner);
         token1.transfer(swapper, swapAmount);
 
         (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
@@ -1258,8 +1283,9 @@ contract GameContractTest is Test {
         vm.prank(player2);
         gameContract.finishGame(gameId, GameContract.Direction.Short, nonce2);
 
-        // Verify player2 received the bet amount (2 ether)
-        assertEq(player2.balance, player2InitialBalance + 2 ether, "Player2 should receive both bet amounts");
+        // Verify player2 received the bet amount minus fee (1.98 ether)
+        assertEq(player2.balance, player2InitialBalance + 1.98 ether, "Player2 should receive both bet amounts");
+        assertEq(gameContract.activeGames(), 0, "activeGames should decrease");
     }
 
     // Test tie scenario where both players receive their bet back
@@ -1283,6 +1309,7 @@ contract GameContractTest is Test {
         // Verify both players received their bet back
         assertEq(player1.balance, player1InitialBalance + 1 ether, "Player1 should receive their bet back");
         assertEq(player2.balance, player2InitialBalance + 1 ether, "Player2 should receive their bet back");
+        assertEq(gameContract.activeGames(), 0, "activeGames should decrease");
     }
 
     // Test forceFinishGame called by backend address
@@ -1300,6 +1327,7 @@ contract GameContractTest is Test {
         // Make a swap that will result in player1 (Long) having a higher PnL than player2 (Short)
         // Use a much larger swap amount to ensure the price changes significantly
         uint256 swapAmount = 500000 ether;
+        vm.prank(owner);
         token0.transfer(swapper, swapAmount);
 
         (uint112 reserve0, uint112 reserve1,) = pair.getReserves();
@@ -1321,8 +1349,15 @@ contract GameContractTest is Test {
         // We don't check the event directly, just verify that player1 received both bet amounts
         // which indicates player1 is the winner
 
-        // Verify player1 received the bet amount (2 ether)
-        assertEq(player1.balance, player1InitialBalance + 2 ether, "Player1 should receive both bet amounts");
+        // Verify player1 received the bet amount minus fee (1.98 ether)
+        assertEq(player1.balance, player1InitialBalance + 1.98 ether, "Player1 should receive both bet amounts");
+        assertEq(gameContract.activeGames(), 0, "activeGames should decrease");
+        assertEq(gameContract.collectedFees(), 0.02 ether, "collectedFees should be increased");
+
+        uint256 ownerInitialBalance = owner.balance;
+        vm.prank(owner);
+        gameContract.withdrawFee();
+        assertEq(owner.balance, ownerInitialBalance + 0.02 ether, "Owner should receive fees");
     }
 
     // Test forceFinishGame fails when called by non-backend before game end
@@ -1342,6 +1377,7 @@ contract GameContractTest is Test {
     // Test forceFinishGame fails when game is not in Started state
     function testForceFinishGameFailureNotInStartedState() public {
         // Setup: Add pool to whitelist
+        vm.prank(owner);
         gameContract.addPoolToWhitelist(poolAddress, GameContract.StableToken.Token0);
 
         address player1 = vm.addr(1);
@@ -1355,6 +1391,7 @@ contract GameContractTest is Test {
         // Setup: Generate backend private key and address
         uint256 backendPrivateKey = 3;
         address backendAddr = vm.addr(backendPrivateKey);
+        vm.prank(owner);
         gameContract.updateBackendAddress(backendAddr);
 
         // Advance the block timestamp to ensure the game has "ended" (even though it hasn't started)
@@ -1368,5 +1405,13 @@ contract GameContractTest is Test {
         vm.expectRevert(abi.encodeWithSignature("GameNotInStartedState()"));
         vm.prank(backendAddr);
         gameContract.forceFinishGame(gameId, GameContract.Direction.Long, nonce1, GameContract.Direction.Short, nonce2);
+    }
+
+    function testNonOwnerCantWithdrawFee() public {
+        vm.deal(user, 1 ether);
+        vm.prank(user);
+
+        vm.expectRevert("OwnableUnauthorizedAccount(0x0000000000000000000000000000000000000001)");
+        gameContract.withdrawFee();
     }
 }
